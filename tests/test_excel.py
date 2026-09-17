@@ -64,6 +64,58 @@ def test_zip_contains_every_adjusted_excel():
     assert any("PEREZ" in name for name in names)
 
 
+def test_keeps_times_new_roman_bold_and_fill():
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Rol"
+    body = Font(name="Times New Roman", size=12, bold=False)
+    bold = Font(name="Times New Roman", size=12, bold=True)
+    fill = PatternFill("solid", fgColor="FFF2CC")
+    sheet["A1"] = "INGRESOS"
+    sheet["A1"].font = bold
+    sheet["A2"] = "SUELDO"
+    sheet["B2"] = 400
+    sheet["A2"].font = body
+    sheet["B2"].font = body
+    sheet["B2"].number_format = '"$"#,##0.00'
+    sheet["A3"] = "HORAS EXTRA (60.00 hrs. al 100%)"
+    sheet["B3"] = 240
+    sheet["A3"].font = body
+    sheet["B3"].font = body
+    sheet["B3"].number_format = '"$"#,##0.00'
+    sheet["B3"].fill = fill
+    sheet["A4"] = "Total Ingresos"
+    sheet["B4"] = 640
+    sheet["A4"].font = bold
+    sheet["B4"].font = bold
+    sheet.column_dimensions["A"].width = 38
+    buffer = BytesIO()
+    workbook.save(buffer)
+
+    parsed = parse_rol_workbook("rol.xlsx", buffer.getvalue())
+    parsed.adjusted = redistribute_overtime(parsed.lines, 48)
+    output = build_adjusted_workbook(parsed)
+    result = load_workbook(BytesIO(output)).active
+
+    overtime = next(cell for row in result.iter_rows() for cell in row if isinstance(cell.value, str) and cell.value.startswith("HORAS EXTRA"))
+    bonus = next(cell for row in result.iter_rows() for cell in row if cell.value == "BONIFICACIONES")
+    total = next(cell for row in result.iter_rows() for cell in row if cell.value == "Total Ingresos")
+    bonus_amount = result.cell(bonus.row, 2)
+
+    assert overtime.font.name == "Times New Roman"
+    assert overtime.font.size == 12
+    assert bonus.font.name == "Times New Roman"
+    assert bonus.font.size == 12
+    assert bonus.font.bold is not True
+    assert total.font.name == "Times New Roman"
+    assert total.font.bold is True
+    assert bonus_amount.number_format == '"$"#,##0.00'
+    assert result.column_dimensions["A"].width == 38
+
+
 def test_keeps_original_font_and_bold():
     data = create_sample_rol("BAQUE RONQUILLO HECTOR LUIS", "8", BAQUE_INGRESOS)
     original = load_workbook(BytesIO(data))

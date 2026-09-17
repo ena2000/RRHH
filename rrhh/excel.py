@@ -16,7 +16,14 @@ from rrhh.filename import adjusted_file_name, parse_employee_from_filename
 from rrhh.models import AdjustedRol, AdjustmentMeta, IncomeLine, ProcessedRol
 from rrhh.parse import extract_employee_name, parse_income_grid
 from rrhh.redistribute import redistribute_overtime
-from rrhh.xls_format import apply_xlrd_style, copy_cell_style, copy_row_style, copy_xlrd_sheet_layout
+from rrhh.xls_format import (
+    apply_xlrd_style,
+    copy_cell_style,
+    copy_row_style,
+    copy_xlrd_sheet_layout,
+    default_font_from_xlrd,
+    set_workbook_default_font,
+)
 
 NUMBER_FORMAT = "#,##0.00"
 
@@ -102,10 +109,11 @@ def load_any_workbook(file_name: str, data: bytes) -> Workbook:
 
 def _load_xlsx(data: bytes, file_name: str) -> Workbook:
     keep_vba = file_name.lower().endswith(".xlsm")
+    kwargs = {"data_only": False, "keep_vba": keep_vba, "keep_links": True}
     try:
-        return load_workbook(io.BytesIO(data), data_only=False, keep_vba=keep_vba, rich_text=True)
+        return load_workbook(io.BytesIO(data), rich_text=True, **kwargs)
     except TypeError:
-        return load_workbook(io.BytesIO(data), data_only=False, keep_vba=keep_vba)
+        return load_workbook(io.BytesIO(data), **kwargs)
 
 
 def workbook_from_xls(data: bytes) -> Workbook:
@@ -117,20 +125,31 @@ def workbook_from_xls(data: bytes) -> Workbook:
     except Exception:
         book = xlrd.open_workbook(file_contents=data)
         with_style = False
-    source = pick_xlrd_sheet(book)
     workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = (source.name or "Rol")[:31]
+    workbook.remove(workbook.active)
+    for source in book.sheets():
+        sheet = workbook.create_sheet(title=(source.name or "Rol")[:31])
+        _fill_sheet_from_xls(book, source, sheet, with_style)
+        if with_style:
+            copy_xlrd_sheet_layout(book, source, sheet)
+    if not workbook.sheetnames:
+        workbook.create_sheet("Rol")
+    if with_style:
+        name, size = default_font_from_xlrd(book)
+        set_workbook_default_font(workbook, name, size)
+    return workbook
+
+
+def _fill_sheet_from_xls(book, source, sheet, with_style: bool) -> None:
+    ncols = source.ncols
     for r in range(source.nrows):
-        for c in range(source.ncols):
+        row_len = source.row_len(r) if hasattr(source, "row_len") else ncols
+        for c in range(max(row_len, ncols)):
             cell = source.cell(r, c)
             value = _xlrd_value(book, cell)
             target = sheet.cell(r + 1, c + 1, value)
             if with_style:
                 apply_xlrd_style(book, cell, target)
-    if with_style:
-        copy_xlrd_sheet_layout(book, source, sheet)
-    return workbook
 
 
 def _xlrd_value(book, cell):
@@ -219,11 +238,11 @@ def apply_adjusted_lines(
     insert_at = (last_overtime.concept_cell.r if last_overtime and last_overtime.concept_cell else _last_income_row(original_lines)) + 1
     style_from = last_overtime.concept_cell.r if last_overtime and last_overtime.concept_cell else insert_at - 1
     sheet.insert_rows(insert_at + 1)
-    if style_from >= 0:
-        copy_row_style(sheet, style_from, insert_at)
-
     concept_col = last_overtime.concept_cell.c if last_overtime and last_overtime.concept_cell else 0
     amount_col = last_overtime.amount_cell.c if last_overtime and last_overtime.amount_cell else concept_col + 1
+    if style_from >= 0:
+        copy_row_style(sheet, style_from, insert_at, min_cols=max(amount_col + 1, 8))
+
     _write_cell(sheet, insert_at, concept_col, "BONIFICACIONES")
     _write_number(sheet, insert_at, amount_col, adjusted_bonus.amount)
     if last_overtime and last_overtime.concept_cell:
@@ -235,8 +254,6 @@ def apply_adjusted_lines(
         source_amount = sheet.cell(last_overtime.amount_cell.r + 1, last_overtime.amount_cell.c + 1)
         target_amount = sheet.cell(insert_at + 1, amount_col + 1)
         copy_cell_style(source_amount, target_amount)
-        if source_amount.number_format:
-            target_amount.number_format = source_amount.number_format
 
 
 def _last_income_row(lines: list[IncomeLine]) -> int:
@@ -260,7 +277,7 @@ def _write_number(sheet: Worksheet, row: int, col: int, value: float) -> None:
     cell = sheet.cell(row + 1, col + 1)
     original_format = cell.number_format
     cell.value = value
-    if original_format and original_format not in ("General", "0"):
+    if original_format:
         cell.number_format = original_format
     else:
         cell.number_format = NUMBER_FORMAT

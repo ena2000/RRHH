@@ -5,17 +5,18 @@ from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.worksheet.worksheet import Worksheet
 
 try:
     import xlrd
 except ImportError:  # pragma: no cover
     xlrd = None
 
-from openpyxl.worksheet.worksheet import Worksheet
 from rrhh.filename import adjusted_file_name, parse_employee_from_filename
 from rrhh.models import AdjustedRol, AdjustmentMeta, IncomeLine, ProcessedRol
 from rrhh.parse import extract_employee_name, parse_income_grid
 from rrhh.redistribute import redistribute_overtime
+from rrhh.xls_format import apply_xlrd_style, copy_cell_style, copy_row_style, copy_xlrd_sheet_layout
 
 NUMBER_FORMAT = "#,##0.00"
 
@@ -94,18 +95,28 @@ def build_adjusted_workbook(rol: ProcessedRol) -> bytes:
 
 
 def load_any_workbook(file_name: str, data: bytes) -> Workbook:
-    if data.startswith(b"PK"):
-        return load_workbook(io.BytesIO(data), data_only=False)
-    lower = file_name.lower()
-    if lower.endswith(".xlsx") or lower.endswith(".xlsm"):
-        return load_workbook(io.BytesIO(data), data_only=False)
+    if data.startswith(b"PK") or file_name.lower().endswith((".xlsx", ".xlsm")):
+        return _load_xlsx(data, file_name)
     return workbook_from_xls(data)
+
+
+def _load_xlsx(data: bytes, file_name: str) -> Workbook:
+    keep_vba = file_name.lower().endswith(".xlsm")
+    try:
+        return load_workbook(io.BytesIO(data), data_only=False, keep_vba=keep_vba, rich_text=True)
+    except TypeError:
+        return load_workbook(io.BytesIO(data), data_only=False, keep_vba=keep_vba)
 
 
 def workbook_from_xls(data: bytes) -> Workbook:
     if xlrd is None:
         raise RuntimeError("Falta xlrd para leer archivos .xls")
-    book = xlrd.open_workbook(file_contents=data)
+    try:
+        book = xlrd.open_workbook(file_contents=data, formatting_info=True)
+        with_style = True
+    except Exception:
+        book = xlrd.open_workbook(file_contents=data)
+        with_style = False
     source = pick_xlrd_sheet(book)
     workbook = Workbook()
     sheet = workbook.active
@@ -113,19 +124,26 @@ def workbook_from_xls(data: bytes) -> Workbook:
     for r in range(source.nrows):
         for c in range(source.ncols):
             cell = source.cell(r, c)
-            value = cell.value
-            if cell.ctype == xlrd.XL_CELL_DATE:
-                value = xlrd.xldate_as_datetime(cell.value, book.datemode)
-            elif cell.ctype == xlrd.XL_CELL_NUMBER:
-                value = float(cell.value)
-            elif cell.ctype == xlrd.XL_CELL_BOOLEAN:
-                value = bool(cell.value)
-            elif cell.ctype == xlrd.XL_CELL_EMPTY:
-                value = None
-            else:
-                value = str(value) if value is not None else None
-            sheet.cell(r + 1, c + 1, value)
+            value = _xlrd_value(book, cell)
+            target = sheet.cell(r + 1, c + 1, value)
+            if with_style:
+                apply_xlrd_style(book, cell, target)
+    if with_style:
+        copy_xlrd_sheet_layout(book, source, sheet)
     return workbook
+
+
+def _xlrd_value(book, cell):
+    value = cell.value
+    if cell.ctype == xlrd.XL_CELL_DATE:
+        return xlrd.xldate_as_datetime(cell.value, book.datemode)
+    if cell.ctype == xlrd.XL_CELL_NUMBER:
+        return float(cell.value)
+    if cell.ctype == xlrd.XL_CELL_BOOLEAN:
+        return bool(cell.value)
+    if cell.ctype == xlrd.XL_CELL_EMPTY:
+        return None
+    return str(value) if value is not None else None
 
 
 def sheet_to_grid(sheet: Worksheet) -> list[list[object]]:
@@ -199,12 +217,26 @@ def apply_adjusted_lines(
 
     last_overtime = original_overtime[-1] if original_overtime else None
     insert_at = (last_overtime.concept_cell.r if last_overtime and last_overtime.concept_cell else _last_income_row(original_lines)) + 1
+    style_from = last_overtime.concept_cell.r if last_overtime and last_overtime.concept_cell else insert_at - 1
     sheet.insert_rows(insert_at + 1)
+    if style_from >= 0:
+        copy_row_style(sheet, style_from, insert_at)
 
     concept_col = last_overtime.concept_cell.c if last_overtime and last_overtime.concept_cell else 0
     amount_col = last_overtime.amount_cell.c if last_overtime and last_overtime.amount_cell else concept_col + 1
     _write_cell(sheet, insert_at, concept_col, "BONIFICACIONES")
     _write_number(sheet, insert_at, amount_col, adjusted_bonus.amount)
+    if last_overtime and last_overtime.concept_cell:
+        copy_cell_style(
+            sheet.cell(last_overtime.concept_cell.r + 1, last_overtime.concept_cell.c + 1),
+            sheet.cell(insert_at + 1, concept_col + 1),
+        )
+    if last_overtime and last_overtime.amount_cell:
+        source_amount = sheet.cell(last_overtime.amount_cell.r + 1, last_overtime.amount_cell.c + 1)
+        target_amount = sheet.cell(insert_at + 1, amount_col + 1)
+        copy_cell_style(source_amount, target_amount)
+        if source_amount.number_format:
+            target_amount.number_format = source_amount.number_format
 
 
 def _last_income_row(lines: list[IncomeLine]) -> int:
@@ -220,12 +252,18 @@ def _cell_key(line: IncomeLine) -> str:
 
 
 def _write_cell(sheet: Worksheet, row: int, col: int, value: object) -> None:
-    sheet.cell(row + 1, col + 1, value)
+    cell = sheet.cell(row + 1, col + 1)
+    cell.value = value
 
 
 def _write_number(sheet: Worksheet, row: int, col: int, value: float) -> None:
-    cell = sheet.cell(row + 1, col + 1, value)
-    cell.number_format = NUMBER_FORMAT
+    cell = sheet.cell(row + 1, col + 1)
+    original_format = cell.number_format
+    cell.value = value
+    if original_format and original_format not in ("General", "0"):
+        cell.number_format = original_format
+    else:
+        cell.number_format = NUMBER_FORMAT
 
 
 def create_sample_rol(
@@ -239,9 +277,11 @@ def create_sample_rol(
     sheet = workbook.active
     sheet.title = "Rol"
 
-    title_font = Font(name="Calibri", bold=True, size=14, color="1B4D3E")
+    body_font = Font(name="Arial", size=10)
+    bold_font = Font(name="Arial", size=10, bold=True)
+    title_font = Font(name="Arial", bold=True, size=14, color="1B4D3E")
     header_fill = PatternFill("solid", fgColor="1B4D3E")
-    header_font = Font(name="Calibri", bold=True, color="FFFFFF")
+    header_font = Font(name="Arial", bold=True, color="FFFFFF")
     thin = Border(
         left=Side(style="thin", color="C5D5C5"),
         right=Side(style="thin", color="C5D5C5"),
@@ -274,8 +314,11 @@ def create_sample_rol(
             amount_cell.border = thin
             sheet.cell(row, 1).border = thin
             if concept.startswith("Total"):
-                sheet.cell(row, 1).font = Font(bold=True)
-                amount_cell.font = Font(bold=True)
+                sheet.cell(row, 1).font = bold_font
+                amount_cell.font = bold_font
+            else:
+                sheet.cell(row, 1).font = body_font
+                amount_cell.font = body_font
         if index < len(egresos):
             concept, amount = egresos[index]
             sheet.cell(row, 4, concept)
@@ -283,6 +326,8 @@ def create_sample_rol(
             amount_cell.number_format = NUMBER_FORMAT
             amount_cell.border = thin
             sheet.cell(row, 4).border = thin
+            sheet.cell(row, 4).font = body_font
+            amount_cell.font = body_font
 
     sheet.column_dimensions["A"].width = 42
     sheet.column_dimensions["B"].width = 14

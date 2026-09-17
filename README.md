@@ -13,7 +13,7 @@ Repositorio: [https://github.com/ena2000/RRHH](https://github.com/ena2000/RRHH)
    - Recalcula el valor en dólares con la misma tarifa por hora.
    - Inserta **BONIFICACIONES** justo debajo.
    - **Total Ingresos** queda igual.
-4. Pulsas **Exportar todos a ZIP** y te baja un `.zip` con un Excel ajustado por cada rol.
+4. Pulsas **Exportar todos a ZIP** y te baja un `.zip` con un Excel ajustado por cada rol, **con el mismo tipo de letra, negrita y formato** del archivo que subiste.
 
 Las líneas que dicen solo `HORAS EXTRA` (sin horas en el texto) no entran en el tope y se dejan como están.
 

@@ -1,6 +1,7 @@
 from io import BytesIO
 from zipfile import ZipFile
 
+import pytest
 from openpyxl import load_workbook
 
 from rrhh.excel import BAQUE_INGRESOS, build_adjusted_workbook, create_sample_rol, parse_rol_workbook, process_rol_files
@@ -61,3 +62,63 @@ def test_zip_contains_every_adjusted_excel():
     assert len(names) == 2
     assert any("BAQUE" in name for name in names)
     assert any("PEREZ" in name for name in names)
+
+
+def test_keeps_original_font_and_bold():
+    data = create_sample_rol("BAQUE RONQUILLO HECTOR LUIS", "8", BAQUE_INGRESOS)
+    original = load_workbook(BytesIO(data))
+    overtime_font = original.active["A8"].font
+    total_font = original.active["A10"].font
+    assert overtime_font.name == "Arial"
+    assert overtime_font.bold is not True
+    assert total_font.bold is True
+
+    parsed = parse_rol_workbook("Rol_8_BAQUE.xlsx", data)
+    parsed.adjusted = redistribute_overtime(parsed.lines, 48)
+    output = build_adjusted_workbook(parsed)
+    workbook = load_workbook(BytesIO(output))
+    sheet = workbook.active
+
+    overtime_50 = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "HORAS EXTRA (33.50 hrs. al 50%)")
+    overtime_100 = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "HORAS EXTRA (14.50 hrs. al 100%)")
+    bonus = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "BONIFICACIONES")
+    total = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "Total Ingresos")
+
+    assert overtime_50.font.name == "Arial"
+    assert overtime_100.font.name == "Arial"
+    assert bonus.font.name == "Arial"
+    assert total.font.name == "Arial"
+    assert total.font.bold is True
+
+
+def test_xls_keeps_arial_bold():
+    xlwt = pytest.importorskip("xlwt")
+    import xlwt as xlwt_mod
+
+    book = xlwt_mod.Workbook()
+    sheet = book.add_sheet("Rol")
+    header = xlwt_mod.easyxf("font: name Arial, bold on, height 280")
+    body = xlwt_mod.easyxf("font: name Arial, height 200", num_format_str="0.00")
+    sheet.write(0, 0, "INGRESOS", header)
+    sheet.write(1, 0, "SUELDO", body)
+    sheet.write(1, 1, 400, body)
+    sheet.write(2, 0, "HORAS EXTRA (60.00 hrs. al 100%)", body)
+    sheet.write(2, 1, 240, body)
+    sheet.write(3, 0, "Total Ingresos", header)
+    sheet.write(3, 1, 640, header)
+    buffer = BytesIO()
+    book.save(buffer)
+    data = buffer.getvalue()
+
+    parsed = parse_rol_workbook("rol.xls", data)
+    parsed.adjusted = redistribute_overtime(parsed.lines, 48)
+    output = build_adjusted_workbook(parsed)
+    workbook = load_workbook(BytesIO(output))
+    ws = workbook.active
+    overtime = next(cell for row in ws.iter_rows() for cell in row if isinstance(cell.value, str) and cell.value.startswith("HORAS EXTRA"))
+    bonus = next(cell for row in ws.iter_rows() for cell in row if cell.value == "BONIFICACIONES")
+    total = next(cell for row in ws.iter_rows() for cell in row if cell.value == "Total Ingresos")
+    assert overtime.font.name == "Arial"
+    assert bonus.font.name == "Arial"
+    assert total.font.bold is True
+    assert total.font.name == "Arial"

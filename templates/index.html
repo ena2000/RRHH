@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RRHH — Tope de 48 h extra</title>
+    <link rel="stylesheet" href="/static/app.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <p class="eyebrow">Roles de pago · RRHH</p>
+        <div class="hero">
+          <div>
+            <h1>Sube los Excel del mes y recorta las horas extra a 48 h</h1>
+            <p class="lede">
+              Puedes cargar 1 o 40 roles juntos. Si las horas extra desglosadas pasan de 48 h,
+              se dejan como máximo 48 h y el resto va a <strong>BONIFICACIONES</strong>,
+              justo debajo. El total de ingresos no se toca. Al final exportas todos los Excel
+              ya ajustados en un ZIP.
+            </p>
+          </div>
+          <label class="cap">
+            Tope de horas
+            <input id="cap" type="number" min="1" step="1" value="48" />
+          </label>
+        </div>
+      </header>
+
+      <section id="drop" class="drop" tabindex="0">
+        <div class="drop-icon">+</div>
+        <h2>Agrega los Excel del mes</h2>
+        <p>
+          Arrástralos aquí o elige varios a la vez. Sirve <code>.xls</code> y <code>.xlsx</code>.
+          Puedes ir agregando más hasta completar el mes (por ejemplo 40).
+        </p>
+        <div class="actions">
+          <button type="button" id="pick" class="btn">Elegir Excel</button>
+          <button type="button" id="examples" class="btn btn-ghost">Cargar 3 ejemplos</button>
+        </div>
+        <input id="file" type="file" accept=".xls,.xlsx,.xlsm" multiple hidden />
+      </section>
+
+      <section id="queue" class="card hidden">
+        <div class="row-head">
+          <h2>Archivos listos: <span id="queue-count">0</span></h2>
+          <button type="button" id="clear-queue" class="btn btn-ghost">Vaciar lista</button>
+        </div>
+        <ul id="queue-list" class="file-list"></ul>
+        <button type="button" id="process" class="btn btn-wide">Procesar todos los roles</button>
+      </section>
+
+      <p id="error" class="error hidden"></p>
+
+      <section id="results" class="hidden">
+        <div class="stats">
+          <article class="card stat">
+            <p>Roles leídos</p>
+            <strong id="stat-count">0</strong>
+          </article>
+          <article class="card stat">
+            <p>Superan el tope</p>
+            <strong id="stat-changed">0</strong>
+          </article>
+          <article class="card stat">
+            <p>Pasa a bonificaciones</p>
+            <strong id="stat-bonus">$0,00</strong>
+          </article>
+        </div>
+
+        <div class="export-bar">
+          <p>
+            Revisa el desglose y descarga el lote completo. Cada Excel sale ya con
+            BONIFICACIONES y sin pasar de 48 h extra.
+          </p>
+          <a id="export-zip" class="btn btn-export" href="#">Exportar todos a ZIP</a>
+        </div>
+
+        <div class="layout">
+          <aside class="card employees">
+            <h3>Empleados</h3>
+            <div id="employee-list"></div>
+          </aside>
+          <div id="detail" class="card detail"></div>
+        </div>
+      </section>
+    </div>
+    <footer>Los archivos se procesan en este equipo. El ZIP incluye un Excel ajustado por cada rol.</footer>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

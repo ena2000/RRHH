@@ -175,9 +175,10 @@ function refreshReady() {
     }
   }
   if (pdfBatchHint) {
+    const n = queue.size
     pdfBatchHint.textContent = hasRoles
-      ? `Se cruzará con ${queue.size} rol(es) y se le cambiarán las horas a ese operario.`
-      : "Este PDF tiene a todos. Las horas se cambian solo al operario del rol que subas."
+      ? `Se cruzará con ${n} rol(es) y se les cambiarán las horas a esos operarios en el PDF.`
+      : "Este PDF tiene a todos. Las horas se cambian solo a los operarios de los roles que subas."
   }
 }
 

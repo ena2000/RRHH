@@ -320,9 +320,16 @@ def test_procesar_todo_downloads_rol_and_attendance():
 
 
 def test_real_reloj_pdf_reads_event_log():
-    path = Path("/workspace/ejemplos/ASISTENCIA AGOSTO 2026.pdf")
-    if not path.is_file():
-        path = Path("/home/ubuntu/.cursor/projects/workspace/uploads/ASISTENCIA_AGOSTO_2026_a90a.pdf")
+    candidates = [
+        Path(__file__).resolve().parents[1] / "ejemplos" / "ASISTENCIA AGOSTO 2026.pdf",
+        Path("/workspace/ejemplos/ASISTENCIA AGOSTO 2026.pdf"),
+        Path("/home/ubuntu/.cursor/projects/workspace/uploads/ASISTENCIA_AGOSTO_2026_a90a.pdf"),
+    ]
+    path = next((p for p in candidates if p.is_file()), None)
+    if path is None:
+        import pytest
+
+        pytest.skip("No está el PDF real de asistencia de agosto")
     report = parse_attendance_pdf("ASISTENCIA AGOSTO 2026.pdf", path.read_bytes())
     names = [emp.name for emp in report.employees]
     assert any("Guido Baque" == name for name in names)

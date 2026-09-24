@@ -22,7 +22,7 @@ Los demás operarios no se tocan.
 3. Pulsas **Procesar rol y ajustar asistencia**.
 4. Bajas el rol actualizado y la asistencia (o ambos en un ZIP).
 
-En la app también puedes pulsar **Cargar prueba de 4 operarios**.
+En la app también puedes pulsar **Cargar prueba de 4 operarios**, o bajar el ZIP de prueba desde el botón del encabezado.
 
 ## Cómo correrla
 

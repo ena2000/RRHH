@@ -26,13 +26,13 @@
               (sueldo, fondos de reserva, horas extra 25/50/100). Las horas se quedan.
               El Total Ingresos no cambia.
               2. Se lee el <strong>PDF de asistencia de todos</strong>, se pasa a Excel
-              y solo a ese operario se le cambian las horas para que
+              y a esos operarios se les cambian las horas para que
               <strong>coincidan con el rol ya modificado</strong>.
               Al final bajas el rol actualizado y la asistencia.
             </p>
           </div>
-          <label class="cap">
-            Si pasan de (h)
+          <label class="cap hidden" aria-hidden="true">
+            Tope horas (reservado)
             <input id="cap" type="number" min="1" step="1" value="48" />
           </label>
         </div>
@@ -124,7 +124,7 @@
             <strong id="stat-count">0</strong>
           </article>
           <article class="card stat">
-            <p>Pasan de 48 h</p>
+            <p>Con bono $350</p>
             <strong id="stat-changed">0</strong>
           </article>
           <article class="card stat">

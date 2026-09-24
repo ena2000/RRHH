@@ -49,10 +49,10 @@
               Puedes cargar uno o varios.
             </p>
             <div class="actions">
-              <button type="button" id="pick" class="btn">Elegir rol</button>
+              <label class="btn" for="file">Elegir rol</label>
               <button type="button" id="examples" class="btn btn-ghost">Cargar prueba de 4 operarios</button>
             </div>
-            <input id="file" type="file" accept=".xls,.xlsx,.xlsm" multiple hidden />
+            <input id="file" class="file-visually-hidden" type="file" accept=".xls,.xlsx,.xlsm" multiple />
           </section>
           <section id="queue" class="card hidden">
             <div class="row-head">
@@ -73,10 +73,10 @@
               Sale a Excel y se le cambian las horas solo al operario del rol.
             </p>
             <div class="actions">
-              <button type="button" id="pick-pdf" class="btn">Elegir PDF</button>
+              <label class="btn" for="file-pdf">Elegir PDF</label>
               <button type="button" id="example-pdf" class="btn btn-ghost">Usar PDF de ejemplo</button>
             </div>
-            <input id="file-pdf" type="file" accept=".pdf,application/pdf" hidden />
+            <input id="file-pdf" class="file-visually-hidden" type="file" accept=".pdf,application/pdf" />
           </section>
           <section id="pdf-queue" class="card hidden">
             <div class="row-head">

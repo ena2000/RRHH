@@ -38,11 +38,16 @@ let attendance = null
 let selectedAtt = 0
 let packId = null
 
-pick.addEventListener("click", (event) => {
-  event.stopPropagation()
-  fileInput.click()
+if (pick) {
+  pick.addEventListener("click", (event) => {
+    event.stopPropagation()
+    fileInput?.click()
+  })
+}
+drop.addEventListener("click", (event) => {
+  if (event.target.closest("label, button, input")) return
+  fileInput?.click()
 })
-drop.addEventListener("click", () => fileInput.click())
 fileInput.addEventListener("change", () => {
   addFiles(fileInput.files)
   fileInput.value = ""
@@ -69,13 +74,24 @@ examplesBtn.addEventListener("click", (event) => {
   void loadExamples()
 })
 
-pickPdf.addEventListener("click", (event) => {
-  event.stopPropagation()
-  pdfInput.click()
+if (pickPdf) {
+  pickPdf.addEventListener("click", (event) => {
+    event.stopPropagation()
+    pdfInput?.click()
+  })
+}
+dropPdf.addEventListener("click", (event) => {
+  if (event.target.closest("label, button, input")) return
+  pdfInput?.click()
 })
-dropPdf.addEventListener("click", () => pdfInput.click())
 pdfInput.addEventListener("change", () => {
-  setPdfFile(pdfInput.files?.[0] || null)
+  const file = pdfInput.files?.[0] || null
+  if (file && !/\.pdf$/i.test(file.name)) {
+    showPdfError("Ese archivo no es un PDF. Elige ASISTENCIA AGOSTO 2026.pdf (o el del mes).")
+    pdfInput.value = ""
+    return
+  }
+  setPdfFile(file)
   pdfInput.value = ""
 })
 ;["dragenter", "dragover"].forEach((name) => {
@@ -89,7 +105,12 @@ dropPdf.addEventListener("drop", (event) => {
   event.preventDefault()
   dropPdf.classList.remove("over")
   const file = [...event.dataTransfer.files].find((item) => /\.pdf$/i.test(item.name))
-  setPdfFile(file || null)
+  if (!file) {
+    showPdfError("Arrastra un PDF de asistencia (no un Excel).")
+    return
+  }
+  showPdfError("")
+  setPdfFile(file)
 })
 clearPdf.addEventListener("click", () => setPdfFile(null))
 processPdf.addEventListener("click", () => void procesarPdf())

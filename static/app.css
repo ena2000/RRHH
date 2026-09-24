@@ -28,6 +28,17 @@ body {
   width: 28px; height: 28px; border-radius: 999px;
   background: var(--forest); color: #fff; font-weight: 700; font-size: 14px;
   display: grid; place-items: center;
+  pointer-events: none;
+}
+.file-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
 }
 .step .drop { margin-top: 0; padding-top: 48px; }
 .process-card { margin-top: 20px; }

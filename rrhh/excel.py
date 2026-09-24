@@ -91,7 +91,6 @@ def parse_rol_workbook(file_name: str, data: bytes) -> ProcessedRol:
         lines=lines,
     )
 
-
 def build_adjusted_workbook(rol: ProcessedRol) -> bytes:
     workbook = load_any_workbook(rol.file_name, rol.original_bytes)
     sheet = workbook[rol.sheet_name] if rol.sheet_name in workbook.sheetnames else pick_sheet(workbook)

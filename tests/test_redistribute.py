@@ -1,7 +1,13 @@
 from rrhh.models import IncomeLine
 from rrhh.filename import parse_employee_from_filename
 from rrhh.parse import parse_income_grid, parse_overtime_detail
-from rrhh.redistribute import DEFAULT_OVERTIME_CAP, income_sum_excluding_total, redistribute_overtime
+from rrhh.redistribute import (
+    DEFAULT_OVERTIME_CAP,
+    TEST_BONUS_AMOUNT,
+    income_sum_excluding_total,
+    qualifies_for_test_bonus,
+    redistribute_overtime,
+)
 
 
 def baque_lines():
@@ -31,7 +37,7 @@ def baque_lines():
     ]
 
 
-def test_baque_split_without_changing_total():
+def test_baque_bonus_compensates_hours_same_total():
     from rrhh.models import CellRef
 
     lines = baque_lines()
@@ -40,30 +46,29 @@ def test_baque_split_without_changing_total():
     lines[4].concept_cell = CellRef(8, 0)
     lines[4].amount_cell = CellRef(8, 1)
 
-    result = redistribute_overtime(lines, DEFAULT_OVERTIME_CAP)
+    result = redistribute_overtime(lines, DEFAULT_OVERTIME_CAP, "HECTOR BAQUE")
     assert result.meta.changed is True
     assert result.meta.original_hours == 101
-    assert result.meta.adjusted_hours == 48
+    assert result.meta.adjusted_hours == 101
+    assert result.meta.bonus_amount == TEST_BONUS_AMOUNT
     assert result.meta.original_overtime_amount == 379.78
 
-    adjusted_50 = next(line for line in result.adjusted_lines if line.percent == 50)
-    adjusted_100 = next(line for line in result.adjusted_lines if line.percent == 100)
     bonus = next(line for line in result.adjusted_lines if line.kind == "bonificaciones")
     total = next(line for line in result.adjusted_lines if line.kind == "total")
+    adjusted_50 = next(line for line in result.adjusted_lines if line.percent == 50)
+    adjusted_100 = next(line for line in result.adjusted_lines if line.percent == 100)
     unlabeled = next(line for line in result.adjusted_lines if line.kind == "horas_extra")
+    sueldo = next(line for line in result.adjusted_lines if line.kind == "sueldo")
+    fondos = next(line for line in result.adjusted_lines if line.kind == "fondos_reserva")
 
-    assert adjusted_50.hours == 33.5
-    assert adjusted_50.amount == 103.02
-    assert adjusted_50.concept == "HORAS EXTRA (33.50 hrs. al 50%)"
-    assert adjusted_100.hours == 14.5
-    assert adjusted_100.amount == 59.45
-    assert adjusted_100.concept == "HORAS EXTRA (14.50 hrs. al 100%)"
-    assert bonus.amount == 217.31
-    assert unlabeled.amount == 37.44
+    assert bonus.amount == 350
     assert total.amount == 984.98
-    assert result.adjusted_lines.index(bonus) == result.adjusted_lines.index(adjusted_100) + 1
-    assert result.meta.bonus_amount + result.meta.adjusted_overtime_amount == 379.78
+    assert adjusted_50.hours == 33.5
+    assert adjusted_100.hours == 67.5
     assert income_sum_excluding_total(result.adjusted_lines) == 984.98
+    assert round(sueldo.amount + unlabeled.amount + fondos.amount + adjusted_50.amount + adjusted_100.amount + bonus.amount, 2) == 984.98
+    assert sueldo.amount < 492.02
+    assert fondos.amount < 75.74
 
 
 def test_under_cap_unchanged():
@@ -75,50 +80,62 @@ def test_under_cap_unchanged():
     ]
     result = redistribute_overtime(lines, 48)
     assert result.meta.changed is False
+    assert not any(line.kind == "bonificaciones" for line in result.adjusted_lines)
 
 
-def test_fifty_percent_fills_cap():
-    from rrhh.models import CellRef
-
+def test_other_operators_do_not_get_the_test_bonus():
     lines = [
         IncomeLine("SUELDO", 400, "sueldo"),
-        IncomeLine(
-            "HORAS EXTRA (50.00 hrs. al 50%)",
-            150,
-            "horas_extra_detalle",
-            hours=50,
-            percent=50,
-            concept_cell=CellRef(4, 0),
-        ),
-        IncomeLine(
-            "HORAS EXTRA (12.00 hrs. al 100%)",
-            48,
-            "horas_extra_detalle",
-            hours=12,
-            percent=100,
-            concept_cell=CellRef(5, 0),
-        ),
-        IncomeLine("Total Ingresos", 598, "total"),
+        IncomeLine("HORAS EXTRA (50.00 hrs. al 50%)", 250, "horas_extra_detalle", hours=50, percent=50),
+        IncomeLine("HORAS EXTRA (12.00 hrs. al 100%)", 120, "horas_extra_detalle", hours=12, percent=100),
+        IncomeLine("Total Ingresos", 770, "total"),
     ]
-    result = redistribute_overtime(lines, 48)
-    assert not any(line.percent == 100 for line in result.adjusted_lines)
-    assert next(line for line in result.adjusted_lines if line.percent == 50).hours == 48
-    assert result.meta.bonus_amount > 0
-    assert income_sum_excluding_total(result.adjusted_lines) == 598
+    result = redistribute_overtime(lines, 48, "PEREZ ANDRADE MARIA JOSE")
+    assert result.meta.changed is False
+    assert not any(line.kind == "bonificaciones" for line in result.adjusted_lines)
 
 
-def test_existing_bonus_is_increased():
+def test_four_operators_qualify_for_350():
+    assert qualifies_for_test_bonus("CARLOS BAQUE")
+    assert qualifies_for_test_bonus("Guido Baque")
+    assert qualifies_for_test_bonus("BAQUE RONQUILLO HECTOR LUIS")
+    assert qualifies_for_test_bonus("ALEXISGUARANDA")
+    assert not qualifies_for_test_bonus("PEREZ ANDRADE MARIA JOSE")
+    assert not qualifies_for_test_bonus("Marco Baque")
+
+
+def test_guido_gets_350_and_other_rubros_keep_hours():
     lines = [
-        IncomeLine("SUELDO", 400, "sueldo"),
-        IncomeLine("HORAS EXTRA (60.00 hrs. al 100%)", 240, "horas_extra_detalle", hours=60, percent=100),
-        IncomeLine("BONIFICACIONES", 10, "bonificaciones"),
-        IncomeLine("Total Ingresos", 650, "total"),
+        IncomeLine("SUELDO", 492.02, "sueldo"),
+        IncomeLine("FONDOS RESERVA", 75.74, "fondos_reserva"),
+        IncomeLine("HORAS EXTRA (2.55 hrs. al 50%)", 7.84, "horas_extra_detalle", hours=2.55, percent=50),
+        IncomeLine("HORAS EXTRA (84.82 hrs. al 25%)", 217.35, "horas_extra_detalle", hours=84.82, percent=25),
+        IncomeLine("HORAS EXTRA (12.33 hrs. al 100%)", 50.55, "horas_extra_detalle", hours=12.33, percent=100),
+        IncomeLine("Total Ingresos", 843.50, "total"),
     ]
-    result = redistribute_overtime(lines, 48)
-    bonuses = [line for line in result.adjusted_lines if line.kind == "bonificaciones"]
-    assert len(bonuses) == 1
-    assert bonuses[0].amount == 58
-    assert income_sum_excluding_total(result.adjusted_lines) == 650
+    result = redistribute_overtime(lines, 48, "GUIDO BAQUE")
+    bonus = next(line for line in result.adjusted_lines if line.kind == "bonificaciones")
+    total = next(line for line in result.adjusted_lines if line.kind == "total")
+    assert bonus.amount == 350
+    assert total.amount == 843.50
+    assert next(line for line in result.adjusted_lines if line.percent == 25).hours == 84.82
+    assert income_sum_excluding_total(result.adjusted_lines) == 843.50
+
+
+def test_carlos_gets_350_even_if_under_48_hours():
+    lines = [
+        IncomeLine("SUELDO", 492.02, "sueldo"),
+        IncomeLine("FONDOS RESERVA", 75.74, "fondos_reserva"),
+        IncomeLine("HORAS EXTRA (1.32 hrs. al 50%)", 4.06, "horas_extra_detalle", hours=1.32, percent=50),
+        IncomeLine("HORAS EXTRA (5.00 hrs. al 25%)", 12.81, "horas_extra_detalle", hours=5.0, percent=25),
+        IncomeLine("HORAS EXTRA (14.55 hrs. al 100%)", 59.66, "horas_extra_detalle", hours=14.55, percent=100),
+        IncomeLine("Total Ingresos", 644.29, "total"),
+    ]
+    result = redistribute_overtime(lines, 48, "CARLOS BAQUE")
+    assert result.meta.changed is True
+    assert next(line for line in result.adjusted_lines if line.kind == "bonificaciones").amount == 350
+    assert next(line for line in result.adjusted_lines if line.kind == "total").amount == 644.29
+    assert next(line for line in result.adjusted_lines if line.percent == 100).hours == 14.55
 
 
 def test_parse_overtime_detail_dot_and_comma():

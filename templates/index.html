@@ -3,54 +3,119 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>RRHH — Tope de 48 h extra</title>
+    <title>RRHH — Rol y asistencia</title>
     <link rel="stylesheet" href="/static/app.css" />
   </head>
   <body>
     <div class="wrap">
       <header>
-        <p class="eyebrow">Roles de pago · RRHH</p>
+        <p class="eyebrow">Roles de pago · Asistencia · RRHH</p>
+        <p class="download-zip">
+          <a class="btn btn-export" href="/static/RRHH-prueba-4-operarios.zip" download>
+            Descargar ZIP del proyecto
+          </a>
+        </p>
         <div class="hero">
           <div>
-            <h1>Sube los Excel del mes y recorta las horas extra a 48 h</h1>
+            <h1>Primero el rol original, después la asistencia de todos</h1>
             <p class="lede">
-              Puedes cargar 1 o 40 roles juntos. Si las horas extra desglosadas pasan de 48 h,
-              se dejan como máximo 48 h y el resto va a <strong>BONIFICACIONES</strong>,
-              justo debajo. El total de ingresos no se toca. El Excel exportado
-              conserva el tipo de letra, la negrita, bordes y anchos del archivo que subiste.
+              1. Se lee el <strong>Excel original del operario</strong>.
+              En esta prueba, <strong>solo Carlos Baque, Guido Baque, Héctor Baque
+              y Alexis Guaranda</strong> reciben <strong>$350 en BONIFICACIONES</strong>.
+              El resto del dinero se reparte en los <strong>demás rubros</strong>
+              (sueldo, fondos de reserva, horas extra 25/50/100). Las horas se quedan.
+              El Total Ingresos no cambia.
+              2. Se lee el <strong>PDF de asistencia de todos</strong>, se pasa a Excel
+              y solo a ese operario se le cambian las horas para que
+              <strong>coincidan con el rol ya modificado</strong>.
+              Al final bajas el rol actualizado y la asistencia.
             </p>
           </div>
           <label class="cap">
-            Tope de horas
+            Si pasan de (h)
             <input id="cap" type="number" min="1" step="1" value="48" />
           </label>
         </div>
       </header>
 
-      <section id="drop" class="drop" tabindex="0">
-        <div class="drop-icon">+</div>
-        <h2>Agrega los Excel del mes</h2>
-        <p>
-          Arrástralos aquí o elige varios a la vez. Sirve <code>.xls</code> y <code>.xlsx</code>.
-          Puedes ir agregando más hasta completar el mes (por ejemplo 40).
-        </p>
-        <div class="actions">
-          <button type="button" id="pick" class="btn">Elegir Excel</button>
-          <button type="button" id="examples" class="btn btn-ghost">Cargar 3 ejemplos</button>
-        </div>
-        <input id="file" type="file" accept=".xls,.xlsx,.xlsm" multiple hidden />
-      </section>
+      <ol class="steps">
+        <li class="step">
+          <span class="step-num">1</span>
+          <section id="drop" class="drop" tabindex="0">
+            <div class="drop-icon">+</div>
+            <h2>Rol original del operario</h2>
+            <p>
+              El Excel de nómina, como salió. Sirve <code>.xls</code> y <code>.xlsx</code>.
+              Puedes cargar uno o varios.
+            </p>
+            <div class="actions">
+              <button type="button" id="pick" class="btn">Elegir rol</button>
+              <button type="button" id="examples" class="btn btn-ghost">Cargar prueba de 4 operarios</button>
+            </div>
+            <input id="file" type="file" accept=".xls,.xlsx,.xlsm" multiple hidden />
+          </section>
+          <section id="queue" class="card hidden">
+            <div class="row-head">
+              <h2>Roles listos: <span id="queue-count">0</span></h2>
+              <button type="button" id="clear-queue" class="btn btn-ghost">Vaciar</button>
+            </div>
+            <ul id="queue-list" class="file-list"></ul>
+          </section>
+        </li>
 
-      <section id="queue" class="card hidden">
-        <div class="row-head">
-          <h2>Archivos listos: <span id="queue-count">0</span></h2>
-          <button type="button" id="clear-queue" class="btn btn-ghost">Vaciar lista</button>
-        </div>
-        <ul id="queue-list" class="file-list"></ul>
-        <button type="button" id="process" class="btn btn-wide">Procesar todos los roles</button>
+        <li class="step">
+          <span class="step-num">2</span>
+          <section id="drop-pdf" class="drop" tabindex="0">
+            <div class="drop-icon">+</div>
+            <h2>Asistencia de todos</h2>
+            <p>
+              El PDF del reloj, por ejemplo <code>ASISTENCIA AGOSTO 2026.pdf</code>.
+              Sale a Excel y se le cambian las horas solo al operario del rol.
+            </p>
+            <div class="actions">
+              <button type="button" id="pick-pdf" class="btn">Elegir PDF</button>
+              <button type="button" id="example-pdf" class="btn btn-ghost">Usar PDF de ejemplo</button>
+            </div>
+            <input id="file-pdf" type="file" accept=".pdf,application/pdf" hidden />
+          </section>
+          <section id="pdf-queue" class="card hidden">
+            <div class="row-head">
+              <h2 id="pdf-name">PDF listo</h2>
+              <button type="button" id="clear-pdf" class="btn btn-ghost">Quitar</button>
+            </div>
+            <label class="holidays">
+              Feriados extra del mes (opcional, separados por coma)
+              <input id="extra-holidays" type="text" placeholder="Ej. 15/08/2026" />
+            </label>
+            <p id="pdf-batch-hint" class="muted"></p>
+          </section>
+        </li>
+      </ol>
+
+      <section class="card process-card">
+        <p id="ready-hint" class="muted">
+          Falta el rol y el PDF. Cuando estén los dos, se procesan juntos.
+        </p>
+        <button type="button" id="process" class="btn btn-wide" disabled>Procesar rol y ajustar asistencia</button>
+        <button type="button" id="process-pdf" class="hidden" aria-hidden="true">Ajustar asistencia al rol y armar Excel</button>
       </section>
 
       <p id="error" class="error hidden"></p>
+      <p id="error-pdf" class="error hidden"></p>
+
+      <section id="downloads" class="export-bar hidden">
+        <p>
+          Ya puedes bajar el <strong>rol actualizado</strong> y la
+          <strong>asistencia en Excel</strong> con las horas de ese operario
+          iguales al rol modificado.
+        </p>
+        <div class="actions">
+          <a id="export-zip" class="btn btn-export" href="#">Descargar rol actualizado</a>
+          <a id="export-att" class="btn btn-export" href="#">Descargar asistencia</a>
+          <a id="export-pack" class="btn" href="#">Descargar ambos (ZIP)</a>
+          <a id="export-att-zip" class="btn btn-ghost" href="#">Un Excel por operario</a>
+        </div>
+      </section>
 
       <section id="results" class="hidden">
         <div class="stats">
@@ -59,7 +124,7 @@
             <strong id="stat-count">0</strong>
           </article>
           <article class="card stat">
-            <p>Superan el tope</p>
+            <p>Pasan de 48 h</p>
             <strong id="stat-changed">0</strong>
           </article>
           <article class="card stat">
@@ -67,25 +132,47 @@
             <strong id="stat-bonus">$0,00</strong>
           </article>
         </div>
-
-        <div class="export-bar">
-          <p>
-            Revisa el desglose y descarga el lote completo. Cada Excel sale con
-            BONIFICACIONES, sin pasar de 48 h extra, y con la misma letra y negrita del original.
-          </p>
-          <a id="export-zip" class="btn btn-export" href="#">Exportar todos a ZIP</a>
-        </div>
-
         <div class="layout">
           <aside class="card employees">
-            <h3>Empleados</h3>
+            <h3>Roles</h3>
             <div id="employee-list"></div>
           </aside>
           <div id="detail" class="card detail"></div>
         </div>
       </section>
+
+      <section id="results-pdf" class="hidden">
+        <div class="stats">
+          <article class="card stat">
+            <p>Operarios en el PDF</p>
+            <strong id="stat-att-count">0</strong>
+          </article>
+          <article class="card stat">
+            <p>Con horas extra</p>
+            <strong id="stat-att-ot">0</strong>
+          </article>
+          <article class="card stat">
+            <p>Coinciden con el rol</p>
+            <strong id="stat-att-ok">0</strong>
+          </article>
+          <article class="card stat">
+            <p>No coinciden</p>
+            <strong id="stat-att-bad">0</strong>
+          </article>
+        </div>
+        <p id="att-period" class="muted att-period"></p>
+        <div class="layout">
+          <aside class="card employees">
+            <h3>Asistencia</h3>
+            <div id="att-employee-list"></div>
+          </aside>
+          <div id="att-detail" class="card detail"></div>
+        </div>
+      </section>
     </div>
-    <footer>Los archivos se procesan en este equipo. El ZIP incluye un Excel ajustado por cada rol.</footer>
+    <footer>
+      Los archivos se procesan en este equipo. El rol actualizado y la asistencia se quedan en tu PC.
+    </footer>
     <script src="/static/app.js"></script>
   </body>
 </html>

@@ -21,6 +21,18 @@ body {
 }
 
 .wrap { max-width: 1080px; margin: 0 auto; padding: 32px 20px 80px; }
+.steps { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 18px; }
+.step { position: relative; }
+.step-num {
+  position: absolute; left: 16px; top: 16px; z-index: 1;
+  width: 28px; height: 28px; border-radius: 999px;
+  background: var(--forest); color: #fff; font-weight: 700; font-size: 14px;
+  display: grid; place-items: center;
+}
+.step .drop { margin-top: 0; padding-top: 48px; }
+.process-card { margin-top: 20px; }
+.att-period { margin: 16px 4px 0; }
+.download-zip { margin: 0 0 16px; }
 .eyebrow {
   letter-spacing: 0.22em;
   text-transform: uppercase;
@@ -37,6 +49,27 @@ h1 {
 }
 .lede { color: var(--muted); line-height: 1.55; margin: 0; max-width: 720px; }
 .hero { display: flex; gap: 24px; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; }
+.tabs { display: flex; gap: 8px; margin: 8px 0 20px; flex-wrap: wrap; }
+.tab {
+  appearance: none; border: 1px solid var(--line); background: #fff;
+  border-radius: 999px; padding: 8px 16px; font-weight: 650; cursor: pointer;
+  color: var(--ink);
+}
+.tab.active { background: var(--forest); color: #fff; border-color: var(--forest); }
+.holidays {
+  display: flex; flex-direction: column; gap: 6px;
+  margin-top: 12px; font-size: 13px; color: var(--muted);
+}
+.holidays input {
+  height: 36px; border: 1px solid var(--line); border-radius: 8px;
+  padding: 0 10px; font-size: 14px; background: #fff;
+}
+.badge.ok { background: var(--ok); }
+.badge.bad { background: #fde8e6; }
+tr.rate-ok { background: var(--ok); }
+tr.rate-bad { background: #fde8e6; }
+.day-table { font-size: 13px; }
+.legend { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
 .cap {
   display: flex; flex-direction: column; gap: 6px;
   background: var(--card); border: 1px solid var(--line); border-radius: 12px;
@@ -106,6 +139,7 @@ code { font-size: 12px; background: #efe8d8; padding: 1px 6px; border-radius: 4p
   display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
 }
 .export-bar p { margin: 0; color: var(--muted); max-width: 640px; }
+.export-bar .actions { justify-content: flex-end; }
 
 .layout { display: grid; grid-template-columns: 260px 1fr; gap: 16px; }
 @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }

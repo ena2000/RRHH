@@ -15,21 +15,21 @@ def test_excel_roundtrip_inserts_bonus():
     assert parsed.employee_name == "BAQUE RONQUILLO HECTOR LUIS"
     assert len([line for line in parsed.lines if line.kind == "horas_extra_detalle"]) == 2
 
-    parsed.adjusted = redistribute_overtime(parsed.lines, 48)
+    parsed.adjusted = redistribute_overtime(parsed.lines, 48, parsed.employee_name)
     output = build_adjusted_workbook(parsed)
     workbook = load_workbook(BytesIO(output), data_only=True)
     sheet = workbook.active
     grid = [[cell.value for cell in row] for row in sheet.iter_rows()]
     concepts = [row[0] for row in grid if row and row[0]]
     assert "BONIFICACIONES" in concepts
-    assert "HORAS EXTRA (14.50 hrs. al 100%)" in concepts
     assert "HORAS EXTRA (33.50 hrs. al 50%)" in concepts
+    assert "HORAS EXTRA (67.50 hrs. al 100%)" in concepts
 
     bonus_row = next(row for row in grid if row[0] == "BONIFICACIONES")
-    overtime_row = next(row for row in grid if row[0] == "HORAS EXTRA (14.50 hrs. al 100%)")
+    overtime_row = next(row for row in grid if row[0] == "HORAS EXTRA (67.50 hrs. al 100%)")
+    overtime_50 = next(row for row in grid if row[0] == "HORAS EXTRA (33.50 hrs. al 50%)")
     total_row = next(row for row in grid if row[0] == "Total Ingresos")
-    assert float(bonus_row[1]) == 217.31
-    assert float(overtime_row[1]) == 59.45
+    assert float(bonus_row[1]) == 350
     assert float(total_row[1]) == 984.98
     assert grid.index(bonus_row) == grid.index(overtime_row) + 1
 
@@ -96,7 +96,7 @@ def test_keeps_times_new_roman_bold_and_fill():
     workbook.save(buffer)
 
     parsed = parse_rol_workbook("rol.xlsx", buffer.getvalue())
-    parsed.adjusted = redistribute_overtime(parsed.lines, 48)
+    parsed.adjusted = redistribute_overtime(parsed.lines, 48, "HECTOR BAQUE")
     output = build_adjusted_workbook(parsed)
     result = load_workbook(BytesIO(output)).active
 
@@ -126,13 +126,13 @@ def test_keeps_original_font_and_bold():
     assert total_font.bold is True
 
     parsed = parse_rol_workbook("Rol_8_BAQUE.xlsx", data)
-    parsed.adjusted = redistribute_overtime(parsed.lines, 48)
+    parsed.adjusted = redistribute_overtime(parsed.lines, 48, "BAQUE RONQUILLO HECTOR LUIS")
     output = build_adjusted_workbook(parsed)
     workbook = load_workbook(BytesIO(output))
     sheet = workbook.active
 
     overtime_50 = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "HORAS EXTRA (33.50 hrs. al 50%)")
-    overtime_100 = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "HORAS EXTRA (14.50 hrs. al 100%)")
+    overtime_100 = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "HORAS EXTRA (67.50 hrs. al 100%)")
     bonus = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "BONIFICACIONES")
     total = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "Total Ingresos")
 
@@ -163,7 +163,7 @@ def test_xls_keeps_arial_bold():
     data = buffer.getvalue()
 
     parsed = parse_rol_workbook("rol.xls", data)
-    parsed.adjusted = redistribute_overtime(parsed.lines, 48)
+    parsed.adjusted = redistribute_overtime(parsed.lines, 48, "GUIDO BAQUE")
     output = build_adjusted_workbook(parsed)
     workbook = load_workbook(BytesIO(output))
     ws = workbook.active

@@ -33,35 +33,51 @@ def process_rol_files(files: list[tuple[str, bytes]], cap: float) -> list[Proces
     for file_name, data in files:
         try:
             parsed = parse_rol_workbook(file_name, data)
-            parsed.adjusted = redistribute_overtime(parsed.lines, cap)
+            parsed.adjusted = redistribute_overtime(parsed.lines, cap, parsed.employee_name)
             processed.append(parsed)
         except Exception as exc:  # noqa: BLE001
-            processed.append(
-                ProcessedRol(
-                    file_name=file_name,
-                    employee_name=parse_employee_from_filename(file_name),
-                    sheet_name="",
-                    original_bytes=data,
-                    output_file_name=adjusted_file_name(file_name),
-                    adjusted=AdjustedRol(
-                        original_lines=[],
-                        adjusted_lines=[],
-                        meta=AdjustmentMeta(
-                            changed=False,
-                            original_hours=0,
-                            adjusted_hours=0,
-                            original_overtime_amount=0,
-                            adjusted_overtime_amount=0,
-                            bonus_amount=0,
-                            cap=cap,
-                            note=str(exc),
-                        ),
-                    ),
-                    error=f"No pude leer {file_name}: {exc}",
-                    lines=[],
-                )
-            )
+            processed.append(_failed_rol(file_name, data, cap, exc))
     return processed
+
+
+def _failed_rol(file_name: str, data: bytes, cap: float, exc: Exception) -> ProcessedRol:
+    reason = _friendly_error(exc)
+    return ProcessedRol(
+        file_name=file_name,
+        employee_name=parse_employee_from_filename(file_name),
+        sheet_name="",
+        original_bytes=data,
+        output_file_name=adjusted_file_name(file_name),
+        adjusted=AdjustedRol(
+            original_lines=[],
+            adjusted_lines=[],
+            meta=AdjustmentMeta(
+                changed=False,
+                original_hours=0,
+                adjusted_hours=0,
+                original_overtime_amount=0,
+                adjusted_overtime_amount=0,
+                bonus_amount=0,
+                cap=cap,
+                note=reason,
+            ),
+        ),
+        error=f"No pude leer {file_name}: {reason}",
+        lines=[],
+    )
+
+
+def _friendly_error(exc: Exception) -> str:
+    text = str(exc).strip() or exc.__class__.__name__
+    lowered = text.lower()
+    if "unsupported format" in lowered or "corrupt" in lowered:
+        return (
+            "el archivo no es un Excel real (a veces el sistema de nómina exporta HTML "
+            "con extensión .xls). Ábrelo en Excel y guárdalo como .xlsx."
+        )
+    if "memoryerror" in lowered or isinstance(exc, MemoryError):
+        return "el archivo es demasiado grande para procesarlo."
+    return text
 
 
 def parse_rol_workbook(file_name: str, data: bytes) -> ProcessedRol:
@@ -91,6 +107,7 @@ def parse_rol_workbook(file_name: str, data: bytes) -> ProcessedRol:
         lines=lines,
     )
 
+
 def build_adjusted_workbook(rol: ProcessedRol) -> bytes:
     workbook = load_any_workbook(rol.file_name, rol.original_bytes)
     sheet = workbook[rol.sheet_name] if rol.sheet_name in workbook.sheetnames else pick_sheet(workbook)
@@ -115,15 +132,16 @@ def _load_xlsx(data: bytes, file_name: str) -> Workbook:
         return load_workbook(io.BytesIO(data), **kwargs)
 
 
+MAX_XLS_CELLS = 400_000
+
+
 def workbook_from_xls(data: bytes) -> Workbook:
     if xlrd is None:
         raise RuntimeError("Falta xlrd para leer archivos .xls")
-    try:
-        book = xlrd.open_workbook(file_contents=data, formatting_info=True)
-        with_style = True
-    except Exception:
-        book = xlrd.open_workbook(file_contents=data)
-        with_style = False
+    book, with_style = _open_xls(data)
+    if with_style and _xls_cell_count(book) > MAX_XLS_CELLS:
+        book, with_style = xlrd.open_workbook(file_contents=data), False
+
     workbook = Workbook()
     workbook.remove(workbook.active)
     for source in book.sheets():
@@ -137,6 +155,21 @@ def workbook_from_xls(data: bytes) -> Workbook:
         name, size = default_font_from_xlrd(book)
         set_workbook_default_font(workbook, name, size)
     return workbook
+
+
+def _open_xls(data: bytes):
+    try:
+        return xlrd.open_workbook(file_contents=data, formatting_info=True), True
+    except NotImplementedError:
+        return xlrd.open_workbook(file_contents=data), False
+    except xlrd.XLRDError:
+        raise
+    except Exception:
+        return xlrd.open_workbook(file_contents=data), False
+
+
+def _xls_cell_count(book) -> int:
+    return sum(sheet.nrows * max(sheet.ncols, 1) for sheet in book.sheets())
 
 
 def _fill_sheet_from_xls(book, source, sheet, with_style: bool) -> None:
@@ -223,36 +256,56 @@ def apply_adjusted_lines(
         _write_cell(sheet, line.concept_cell.r, line.concept_cell.c, line.concept)
         _write_number(sheet, line.amount_cell.r, line.amount_cell.c, line.amount)
 
+    for original in original_lines:
+        if original.kind in {"horas_extra_detalle", "bonificaciones", "total"}:
+            continue
+        if not original.amount_cell:
+            continue
+        adjusted = next(
+            (
+                line
+                for line in adjusted_lines
+                if line.kind == original.kind and line.concept == original.concept
+            ),
+            None,
+        )
+        if adjusted is not None:
+            _write_number(sheet, original.amount_cell.r, original.amount_cell.c, adjusted.amount)
+
     original_bonus = next((line for line in original_lines if line.kind == "bonificaciones"), None)
     adjusted_bonus = next((line for line in adjusted_lines if line.kind == "bonificaciones"), None)
 
+    inserted_bonus = False
     if adjusted_bonus and original_bonus and original_bonus.concept_cell and original_bonus.amount_cell:
         _write_number(sheet, original_bonus.amount_cell.r, original_bonus.amount_cell.c, adjusted_bonus.amount)
-        return
+    elif adjusted_bonus and not original_bonus:
+        last_overtime = original_overtime[-1] if original_overtime else None
+        insert_at = (last_overtime.concept_cell.r if last_overtime and last_overtime.concept_cell else _last_income_row(original_lines)) + 1
+        style_from = last_overtime.concept_cell.r if last_overtime and last_overtime.concept_cell else insert_at - 1
+        sheet.insert_rows(insert_at + 1)
+        inserted_bonus = True
+        concept_col = last_overtime.concept_cell.c if last_overtime and last_overtime.concept_cell else 0
+        amount_col = last_overtime.amount_cell.c if last_overtime and last_overtime.amount_cell else concept_col + 1
+        if style_from >= 0:
+            copy_row_style(sheet, style_from, insert_at, min_cols=max(amount_col + 1, 8))
 
-    if not adjusted_bonus or original_bonus:
-        return
+        _write_cell(sheet, insert_at, concept_col, "BONIFICACIONES")
+        _write_number(sheet, insert_at, amount_col, adjusted_bonus.amount)
+        if last_overtime and last_overtime.concept_cell:
+            copy_cell_style(
+                sheet.cell(last_overtime.concept_cell.r + 1, last_overtime.concept_cell.c + 1),
+                sheet.cell(insert_at + 1, concept_col + 1),
+            )
+        if last_overtime and last_overtime.amount_cell:
+            source_amount = sheet.cell(last_overtime.amount_cell.r + 1, last_overtime.amount_cell.c + 1)
+            target_amount = sheet.cell(insert_at + 1, amount_col + 1)
+            copy_cell_style(source_amount, target_amount)
 
-    last_overtime = original_overtime[-1] if original_overtime else None
-    insert_at = (last_overtime.concept_cell.r if last_overtime and last_overtime.concept_cell else _last_income_row(original_lines)) + 1
-    style_from = last_overtime.concept_cell.r if last_overtime and last_overtime.concept_cell else insert_at - 1
-    sheet.insert_rows(insert_at + 1)
-    concept_col = last_overtime.concept_cell.c if last_overtime and last_overtime.concept_cell else 0
-    amount_col = last_overtime.amount_cell.c if last_overtime and last_overtime.amount_cell else concept_col + 1
-    if style_from >= 0:
-        copy_row_style(sheet, style_from, insert_at, min_cols=max(amount_col + 1, 8))
-
-    _write_cell(sheet, insert_at, concept_col, "BONIFICACIONES")
-    _write_number(sheet, insert_at, amount_col, adjusted_bonus.amount)
-    if last_overtime and last_overtime.concept_cell:
-        copy_cell_style(
-            sheet.cell(last_overtime.concept_cell.r + 1, last_overtime.concept_cell.c + 1),
-            sheet.cell(insert_at + 1, concept_col + 1),
-        )
-    if last_overtime and last_overtime.amount_cell:
-        source_amount = sheet.cell(last_overtime.amount_cell.r + 1, last_overtime.amount_cell.c + 1)
-        target_amount = sheet.cell(insert_at + 1, amount_col + 1)
-        copy_cell_style(source_amount, target_amount)
+    original_total = next((line for line in original_lines if line.kind == "total"), None)
+    adjusted_total = next((line for line in adjusted_lines if line.kind == "total"), None)
+    if original_total and adjusted_total and original_total.amount_cell:
+        total_row = original_total.amount_cell.r + (1 if inserted_bonus else 0)
+        _write_number(sheet, total_row, original_total.amount_cell.c, adjusted_total.amount)
 
 
 def _last_income_row(lines: list[IncomeLine]) -> int:
@@ -365,6 +418,36 @@ BAQUE_INGRESOS = [
     ("Total Ingresos", 984.98),
 ]
 
+RATE_50 = 3.075
+RATE_25 = 2.5625
+RATE_100 = 4.10
+
+
+def ingresos_from_clock(
+    hours50: float,
+    hours25: float,
+    hours100: float,
+    sueldo: float = 492.02,
+    fondos: float = 75.74,
+) -> list[tuple[str, float]]:
+    rows: list[tuple[str, float]] = [("SUELDO", sueldo), ("FONDOS RESERVA", fondos)]
+    if hours50:
+        rows.append((f"HORAS EXTRA ({hours50:.2f} hrs. al 50%)", round(hours50 * RATE_50, 2)))
+    if hours25:
+        rows.append((f"HORAS EXTRA ({hours25:.2f} hrs. al 25%)", round(hours25 * RATE_25, 2)))
+    if hours100:
+        rows.append((f"HORAS EXTRA ({hours100:.2f} hrs. al 100%)", round(hours100 * RATE_100, 2)))
+    rows.append(("Total Ingresos", round(sum(amount for _, amount in rows), 2)))
+    return rows
+
+
+TEST_FOUR_ROLES = [
+    ("Rol_8_CARLOS BAQUE.xlsx", "CARLOS BAQUE", ingresos_from_clock(1.32, 5.00, 14.55)),
+    ("Rol_8_GUIDO BAQUE.xlsx", "GUIDO BAQUE", ingresos_from_clock(2.55, 84.82, 12.33)),
+    ("Rol_8_HECTOR BAQUE.xlsx", "HECTOR BAQUE", BAQUE_INGRESOS),
+    ("Rol_8_ALEXIS GUARANDA.xlsx", "ALEXIS GUARANDA", ingresos_from_clock(1.45, 53.52, 8.28)),
+]
+
 
 def write_example_files(directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
@@ -397,6 +480,32 @@ def write_example_files(directory: Path) -> None:
                 ("Total Ingresos", 669.78),
             ],
         ),
+        (
+            "Rol_8_MORAN CEDEÑO JUAN CARLOS.xlsx",
+            "MORAN CEDEÑO JUAN CARLOS",
+            [
+                ("SUELDO", 480.00),
+                ("FONDOS RESERVA", 73.92),
+                ("HORAS EXTRA (12.00 hrs. al 50%)", 36.90),
+                ("HORAS EXTRA (18.00 hrs. al 25%)", 41.45),
+                ("HORAS EXTRA (10.00 hrs. al 100%)", 41.00),
+                ("Total Ingresos", 673.27),
+            ],
+        ),
+        (
+            "Rol_8_MALATS UGALDE ERICK JOHANAN.xlsx",
+            "MALATS UGALDE ERICK JOHANAN",
+            [
+                ("SUELDO", 495.00),
+                ("FONDOS RESERVA", 68.42),
+                ("HORAS EXTRA (30.38 hrs. al 50%)", 93.99),
+                ("HORAS EXTRA (17.62 hrs. al 100%)", 72.68),
+                ("BONIFICACIONES", 159.72),
+                ("Total Ingresos", 889.81),
+            ],
+        ),
     ]
     for file_name, employee, ingresos in examples:
+        (directory / file_name).write_bytes(create_sample_rol(employee, "8", ingresos))
+    for file_name, employee, ingresos in TEST_FOUR_ROLES:
         (directory / file_name).write_bytes(create_sample_rol(employee, "8", ingresos))

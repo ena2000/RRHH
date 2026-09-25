@@ -16,6 +16,11 @@ _KNOWN_SURNAMES = (
     "MENDEZ",
     "ANDRADE",
     "CEDENO",
+    "COELLO",
+    "VARGAS",
+    "MORALES",
+    "PANTA",
+    "FIGUEROA",
 )
 
 
@@ -27,8 +32,15 @@ def normalize_name(name: str) -> str:
 
 
 def name_tokens(name: str) -> list[str]:
+    """Tokens de nombre; ignora IDs numéricos del reloj (p. ej. '68', 'Alexandra 25')."""
     tokens: list[str] = []
     for token in normalize_name(name).split():
+        if not token or token in _SKIP:
+            continue
+        if token.isdigit():
+            continue
+        # ID pegado al final: "Name68" → "Name"
+        token = re.sub(r"\d+$", "", token)
         if not token or token in _SKIP:
             continue
         tokens.extend(_unglue_token(token))
@@ -44,14 +56,48 @@ def _unglue_token(token: str) -> list[str]:
     return [token]
 
 
-def _token_in(token: str, haystack: list[str]) -> bool:
-    if token in haystack:
+def _edit_distance_le1(a: str, b: str) -> bool:
+    """True si a y b son iguales o distan a lo sumo 1 edición (ins/del/sub)."""
+    if a == b:
         return True
-    return any(
-        other.startswith(token) or token.startswith(other)
-        for other in haystack
-        if min(len(token), len(other)) >= 4
-    )
+    la, lb = len(a), len(b)
+    if abs(la - lb) > 1:
+        return False
+    if la > lb:
+        a, b, la, lb = b, a, lb, la
+    # a más corto o igual que b
+    if la == lb:
+        diffs = sum(1 for x, y in zip(a, b) if x != y)
+        return diffs <= 1
+    # inserción de 1 char en a → b
+    i = j = 0
+    skipped = False
+    while i < la and j < lb:
+        if a[i] == b[j]:
+            i += 1
+            j += 1
+            continue
+        if skipped:
+            return False
+        skipped = True
+        j += 1
+    return True
+
+
+def _tokens_similar(token: str, other: str) -> bool:
+    if token == other:
+        return True
+    # Prefijo (Alexandr ≈ Alejandro) con mínimo de 4 letras.
+    if min(len(token), len(other)) >= 4 and (other.startswith(token) or token.startswith(other)):
+        return True
+    # Typos leves (franciso/francisco, mrales/morales, stalyn/stalin).
+    if min(len(token), len(other)) >= 6 and _edit_distance_le1(token, other):
+        return True
+    return False
+
+
+def _token_in(token: str, haystack: list[str]) -> bool:
+    return any(_tokens_similar(token, other) for other in haystack)
 
 
 def names_match(left: str, right: str) -> bool:
@@ -68,7 +114,7 @@ def names_match(left: str, right: str) -> bool:
         return False
 
     shorter, longer = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
-    if all(token in longer for token in shorter):
+    if all(_token_in(token, longer) for token in shorter):
         return True
 
     # Apellido + apellido (formato ecuatoriano) coinciden.
@@ -90,9 +136,14 @@ def name_score(left: str, right: str) -> int:
         return 0
     ta, tb = set(name_tokens(left)), set(name_tokens(right))
     score = len(ta & tb) * 10
+    # Premia overlaps fuzzy (mismo conteo aproximado vía tokens similares).
+    for token in ta:
+        if token not in tb and _token_in(token, list(tb)):
+            score += 5
     if normalize_name(left) == normalize_name(right):
         score += 50
-    if name_tokens(left) and name_tokens(right) and name_tokens(left)[-1] == name_tokens(right)[0]:
+    left_tokens, right_tokens = name_tokens(left), name_tokens(right)
+    if left_tokens and right_tokens and left_tokens[-1] == right_tokens[0]:
         score += 5
     return score
 

@@ -14,8 +14,9 @@ CAP_BONUS_AMOUNT = 250.0
 # 25% noche → ×1.25 (~$2.51), 50% extra → ×1.50 (~$3.01), 100% → ×2.00 (~$4.02).
 HOURS_PER_MONTH = 240.0
 OVERTIME_RATE_FACTOR = {25: 1.25, 50: 1.50, 100: 2.00}
-# No se tocan: sueldo ni la línea genérica "HORAS EXTRA" (sin desglose).
-FIXED_KINDS = frozenset({"sueldo", "horas_extra"})
+# Solo el sueldo queda fijo. La línea "HORAS EXTRA" sin % es el 25% y también
+# se mueve al bucket del 50% junto con el desglose 25/50/100.
+FIXED_KINDS = frozenset({"sueldo"})
 TEST_BONUS_OPERATORS = (
     "CARLOS BAQUE",
     "GUIDO BAQUE",
@@ -136,8 +137,8 @@ def _apply_bonus(
             bonus_amount=bonus_amount,
             cap=cap,
             note=(
-                f"{reason} SUELDO y HORAS EXTRA (sin %) no cambian. "
-                f"Todo el desglose de extras queda solo al 50% "
+                f"{reason} Solo el SUELDO queda fijo. "
+                f"HORAS EXTRA (sin %, el 25%) y el desglose 25/100 pasan al 50% "
                 f"({adjusted_hours:.2f} h). El Total Ingresos no cambia."
             ),
         ),
@@ -194,41 +195,55 @@ def _scale_amounts(lines: list[IncomeLine], leftover: float) -> list[IncomeLine]
 
 
 def _collapse_overtime_to_50pct(lines: list[IncomeLine], hourly_cost: float | None) -> None:
-    """Concentra todo el detalle de extras en una sola línea al 50%; 25% y 100% quedan en 0."""
+    """Concentra HORAS EXTRA (25% oculto) + detalle 25/50/100 en una sola línea al 50%."""
+    unlabeled = [line for line in lines if line.kind == "horas_extra"]
     detail = [line for line in lines if line.kind == "horas_extra_detalle" and line.percent]
-    if not detail:
+    if not unlabeled and not detail:
         return
 
-    total_amount = sum_amounts([line.amount for line in detail])
+    total_amount = sum_amounts([line.amount for line in unlabeled + detail])
+
     target = next((line for line in detail if line.percent == 50), None)
-    if target is None:
+    if target is None and detail:
         target = detail[0]
         target.percent = 50
+    if target is None and unlabeled:
+        # Sin desglose: convertir la primera HORAS EXTRA en línea al 50%.
+        target = unlabeled[0]
+        target.kind = "horas_extra_detalle"
+        target.percent = 50
+        unlabeled = unlabeled[1:]
 
     rate = None
     if hourly_cost and hourly_cost > 0:
         rate = hourly_cost * OVERTIME_RATE_FACTOR[50]
-    elif target.hours and target.hours > 0 and target.amount > 0 and target.percent == 50:
+    elif target.hours and target.hours > 0 and target.amount > 0:
         rate = target.amount / target.hours
+
+    for line in unlabeled:
+        line.amount = 0.0
+        line.hours = None
 
     for line in detail:
         if line is target:
-            line.percent = 50
-            line.amount = total_amount
-            if rate and rate > 0 and total_amount > 0:
-                line.hours = round2(total_amount / rate)
-            elif total_amount <= 0:
-                line.hours = 0.0
+            continue
+        line.amount = 0.0
+        line.hours = 0.0
+        if line.percent:
             line.concept = build_overtime_label(
-                line.hours or 0, 50, line.hours_separator or "."
+                0.0, line.percent, line.hours_separator or "."
             )
+
+    if target is not None:
+        target.percent = 50
+        target.amount = total_amount
+        if rate and rate > 0 and total_amount > 0:
+            target.hours = round2(total_amount / rate)
         else:
-            line.amount = 0.0
-            line.hours = 0.0
-            if line.percent:
-                line.concept = build_overtime_label(
-                    0.0, line.percent, line.hours_separator or "."
-                )
+            target.hours = 0.0
+        target.concept = build_overtime_label(
+            target.hours or 0, 50, target.hours_separator or "."
+        )
 
 
 def _hourly_cost_from_sueldo(lines: list[IncomeLine]) -> float | None:

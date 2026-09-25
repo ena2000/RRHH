@@ -125,6 +125,18 @@ def test_names_match_ecuador_order():
     assert not names_match("BAQUE RONQUILLO HECTOR LUIS", "CASTRO MENDEZ LUIS ALBERTO")
 
 
+def test_names_match_strips_clock_ids_and_typos():
+    assert names_match("GUARANDA FIGUEROA ALEXIS JAIR", "ALEXISGUARANDA 68")
+    assert names_match("COELLO CHAVEZ STALYN ANDRES", "StalinCoello 27")
+    assert names_match("VARGAS CONDOR FRANCISCO ANTONIO", "franciso vargas")
+    assert names_match("MORALES VILLALVA BRYAN AARON", "Bryan mrales")
+    # ID solo: queda un token → no alcanza para match (hace falta apellido + nombre).
+    assert not names_match("Alexandra Perez", "Alexandra 25")
+    # No cruzar Alexis / Coello distintos solo por un token en común.
+    assert not names_match("GUARANDA FIGUEROA ALEXIS JAIR", "ALEXIS CANDELARIO")
+    assert not names_match("COELLO CHAVEZ STALYN ANDRES", "Juan Coello")
+
+
 def test_sample_report_hits_payroll_targets():
     report = build_sample_report()
     by_name = {emp.name: emp for emp in report.employees}

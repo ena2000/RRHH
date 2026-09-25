@@ -65,7 +65,7 @@ def test_baque_bonus_keeps_sueldo_and_recalculates_detail_hours():
     assert bonus.amount == 350
     assert total.amount == 984.98
     assert sueldo.amount == 492.02
-    assert unlabeled.amount == 37.44
+    assert unlabeled.amount == 0  # HORAS EXTRA (25%) pasa al 50%
     assert fondos.amount < 75.74
     assert adjusted_100.amount == 0
     assert adjusted_100.hours == 0
@@ -198,6 +198,34 @@ def test_carlos_gets_350_and_hours_follow_amounts_under_48():
     assert next(line for line in result.adjusted_lines if line.kind == "total").amount == 644.29
 
 
+def test_guaranda_horas_extra_sin_pct_moves_to_50():
+    """HORAS EXTRA sin % (=25%) + detalle → solo 50%; bono $350; Total fijo."""
+    lines = [
+        IncomeLine("SUELDO", 492.02, "sueldo"),
+        IncomeLine("HORAS EXTRA", 49.92, "horas_extra"),
+        IncomeLine("HORAS EXTRA (36.00 hrs. al 50%)", 110.70, "horas_extra_detalle", hours=36, percent=50),
+        IncomeLine("HORAS EXTRA (80.00 hrs. al 100%)", 328.01, "horas_extra_detalle", hours=80, percent=100),
+        IncomeLine("Total Ingresos", 980.65, "total"),
+    ]
+    result = redistribute_overtime(lines, 48, "GUARANDA FIGUEROA ALEXIS JAIR")
+    sueldo = next(line for line in result.adjusted_lines if line.kind == "sueldo")
+    unlabeled = next(line for line in result.adjusted_lines if line.kind == "horas_extra")
+    line_50 = next(line for line in result.adjusted_lines if line.percent == 50)
+    line_100 = next(line for line in result.adjusted_lines if line.percent == 100)
+    bonus = next(line for line in result.adjusted_lines if line.kind == "bonificaciones")
+    assert sueldo.amount == 492.02
+    assert unlabeled.amount == 0
+    assert bonus.amount == 350
+    assert line_100.amount == 0
+    assert line_100.hours == 0
+    # 980.65 - 350 - 492.02 = 138.63 al 50%
+    assert abs(line_50.amount - 138.63) <= 0.02
+    rate_50 = (492.02 / 240) * 1.5
+    assert abs(line_50.hours - line_50.amount / rate_50) <= 0.02
+    assert abs(line_50.hours - 45.08) <= 0.05
+    assert income_sum_excluding_total(result.adjusted_lines) == 980.65
+
+
 def test_screenshot_case_keeps_sueldo_and_horas_extra_label():
     lines = [
         IncomeLine("SUELDO", 492.02, "sueldo"),
@@ -213,12 +241,11 @@ def test_screenshot_case_keeps_sueldo_and_horas_extra_label():
     line_100 = next(line for line in result.adjusted_lines if line.percent == 100)
     bonus = next(line for line in result.adjusted_lines if line.kind == "bonificaciones")
     assert sueldo.amount == 492.02
-    assert unlabeled.amount == 49.92
+    assert unlabeled.amount == 0
     assert bonus.amount == 350
     assert line_100.amount == 0
     assert line_100.hours == 0
-    assert line_50.amount > 0
-    assert "50%" in line_50.concept
+    assert abs(line_50.amount - 138.63) <= 0.02
     rate_50 = (492.02 / 240) * 1.5
     assert abs(line_50.hours - line_50.amount / rate_50) <= 0.02
 

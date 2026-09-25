@@ -14,8 +14,8 @@ CAP_BONUS_AMOUNT = 250.0
 # 25% noche → ×1.25 (~$2.51), 50% extra → ×1.50 (~$3.01), 100% → ×2.00 (~$4.02).
 HOURS_PER_MONTH = 240.0
 OVERTIME_RATE_FACTOR = {25: 1.25, 50: 1.50, 100: 2.00}
-# Fondos de reserva = (SUELDO + BONIFICACIONES + HORAS EXTRA) × 8.33333%
-FONDOS_RESERVA_RATE = 0.0833333
+# Fondos de reserva = (SUELDO + BONIFICACIONES + HORAS EXTRA) × 0.0833
+FONDOS_RESERVA_RATE = 0.0833
 # Solo el sueldo queda fijo. La línea "HORAS EXTRA" sin % es el 25% y también
 # se mueve al bucket del 50% junto con el desglose 25/50/100.
 FIXED_KINDS = frozenset({"sueldo"})
@@ -286,7 +286,7 @@ def _apply_fondos_reserva_formula(
 ) -> None:
     """
     Solo si el rol original ya trae FONDOS RESERVA:
-    FONDOS = (SUELDO + BONIFICACIONES + HORAS EXTRA) × 0.0833333.
+    FONDOS = (SUELDO + BONIFICACIONES + HORAS EXTRA) × 0.0833.
     Ajusta HE al 50% para que el Total Ingresos siga cuadrando.
     """
     if not any(line.kind == FONDOS_KIND for line in lines):

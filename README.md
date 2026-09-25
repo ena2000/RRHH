@@ -13,7 +13,7 @@ App en **Python** para ajustar un rol de pago y cruzarlo con la asistencia del m
 
 **$250** para el resto si pasan de **48 h** de horas extra.
 
-El resto del dinero se toma de **fondos / horas extra**. Solo el **sueldo** queda fijo: la línea **HORAS EXTRA** (sin %, el 25%) y el desglose 25/100 pasan al **50%** en **todos** (también con menos de 48 h). **FONDOS RESERVA** = (sueldo + bonificación + horas extra) × **0.0833333**. El **Total Ingresos no cambia**. En asistencia no hay jornada en fines de semana ni feriados (puedes indicar feriados extra); comida solo entre **12:00 y 14:00** (25/30/35 min).
+El resto del dinero se toma de **fondos / horas extra**. Solo el **sueldo** queda fijo: la línea **HORAS EXTRA** (sin %, el 25%) y el desglose 25/100 pasan al **50%** en **todos** (también con menos de 48 h). **FONDOS RESERVA** = (sueldo + bonificación + horas extra) × **0.0833**. El **Total Ingresos no cambia**. En asistencia no hay jornada en fines de semana ni feriados (puedes indicar feriados extra); comida solo entre **12:00 y 14:00** (25/30/35 min).
 
 ## Cómo usarla
 

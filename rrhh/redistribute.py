@@ -285,9 +285,13 @@ def _apply_fondos_reserva_formula(
     hourly_cost: float | None,
 ) -> None:
     """
-    FONDOS RESERVA = (SUELDO + BONIFICACIONES + HORAS EXTRA) × 0.0833333.
+    Solo si el rol original ya trae FONDOS RESERVA:
+    FONDOS = (SUELDO + BONIFICACIONES + HORAS EXTRA) × 0.0833333.
     Ajusta HE al 50% para que el Total Ingresos siga cuadrando.
     """
+    if not any(line.kind == FONDOS_KIND for line in lines):
+        return
+
     total = _total_ingresos(lines)
     if total is None:
         return
@@ -385,18 +389,7 @@ def _set_overtime_50_amount(
 def _set_fondos_reserva_amount(lines: list[IncomeLine], amount: float) -> None:
     fondos = next((line for line in lines if line.kind == FONDOS_KIND), None)
     if fondos is None:
-        if amount <= 0.005:
-            return
-        insert_at = _insert_before_total_index(lines)
-        # Preferir insertar después del sueldo si existe.
-        for index, line in enumerate(lines):
-            if line.kind == "sueldo":
-                insert_at = index + 1
-                break
-        lines.insert(
-            insert_at,
-            IncomeLine(concept="FONDOS RESERVA", amount=amount, kind=FONDOS_KIND),
-        )
+        # Nunca inventar fondos si el rol original no los traía.
         return
     fondos.amount = amount
     if not fondos.concept:

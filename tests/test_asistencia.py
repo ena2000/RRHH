@@ -254,6 +254,60 @@ def test_no_overtime_overnight_becomes_office_8h():
     assert any(ev.estado == "Entrada" for ev in report.events)
 
 
+def test_lunch_events_only_between_12_and_14():
+    from datetime import datetime, date, time
+    from rrhh.asistencia import AttendanceDay, AttendanceEmployee
+    from rrhh.asistencia_ajuste import apply_target_hours, _events_with_lunch, LUNCH_WINDOW_START, LUNCH_WINDOW_END
+
+    day = AttendanceDay(
+        day=date(2026, 8, 11),
+        weekday="Martes",
+        clock_in=datetime(2026, 8, 11, 10, 0),
+        clock_out=datetime(2026, 8, 11, 18, 0),
+        regular_hours=8.0,
+    )
+    employee = AttendanceEmployee(name="X", employee_id="1", days=[day])
+    apply_target_hours(employee, {50: 2.0, 25: 0.0, 100: 0.0})
+    events = _events_with_lunch(employee, day)
+    lunch_out = events[1].stamped.time()
+    lunch_in = events[2].stamped.time()
+    assert LUNCH_WINDOW_START <= lunch_out <= LUNCH_WINDOW_END
+    assert LUNCH_WINDOW_START <= lunch_in <= LUNCH_WINDOW_END
+    assert (events[2].stamped - events[1].stamped).total_seconds() / 60 in {25, 30, 35}
+
+
+def test_extra_holiday_cleared_and_ot_on_other_days():
+    from datetime import datetime, date
+    from rrhh.asistencia import AttendanceDay, AttendanceEmployee
+    from rrhh.asistencia_ajuste import apply_target_hours
+
+    days = [
+        AttendanceDay(
+            day=date(2026, 8, 11),
+            weekday="Martes",
+            clock_in=datetime(2026, 8, 11, 6, 0),
+            clock_out=datetime(2026, 8, 11, 17, 0),
+            regular_hours=8.0,
+        ),
+        AttendanceDay(
+            day=date(2026, 8, 12),
+            weekday="Miércoles",
+            clock_in=datetime(2026, 8, 12, 6, 0),
+            clock_out=datetime(2026, 8, 12, 17, 0),
+            regular_hours=8.0,
+        ),
+    ]
+    employee = AttendanceEmployee(name="Y", days=days)
+    apply_target_hours(
+        employee,
+        {50: 4.0, 25: 0.0, 100: 0.0},
+        holidays={date(2026, 8, 12)},
+    )
+    assert days[1].clock_in is None
+    assert abs(employee.extra_50 - 4.0) <= 0.05
+    assert days[0].extra_50 >= 3.9
+
+
 def test_sample_report_hits_payroll_targets():
     report = build_sample_report()
     by_name = {emp.name: emp for emp in report.employees}

@@ -21,8 +21,10 @@ OFFICE_ENTRY_LATEST = time(8, 20)
 OFFICE_DAY_END = time(18, 0)
 # Sin extras: 8 h pagadas + ~55–70 min (comida/pausas) → salida ~17:04–17:14.
 OFFICE_PAD_MINUTES = (55, 60, 65, 69, 70)
-# Almuerzo en minutos (varía por día).
-LUNCH_MINUTES_OPTIONS = (20, 23, 25, 28, 30)
+# Almuerzo solo entre 12:00 y 14:00 (25 / 30 / 35 min).
+LUNCH_MINUTES_OPTIONS = (25, 30, 35)
+LUNCH_WINDOW_START = time(12, 0)
+LUNCH_WINDOW_END = time(14, 0)
 PUNCH_JITTER_MINUTES = (-5, -3, -2, 0, 2, 3, 5)
 MAX_DAY_SPAN_HOURS = 13.0  # ~06:00 → 19:00
 MAX_EXTRA_PER_DAY = round2(MAX_DAY_SPAN_HOURS - BASE_REGULAR_HOURS)  # 5 h
@@ -58,6 +60,7 @@ def apply_roles_to_attendance(
     report: AttendanceReport,
     roles: list[ProcessedRol],
     cap: float = DEFAULT_OVERTIME_CAP,
+    extra_holidays: set[date] | None = None,
 ) -> AttendanceReport:
     """Ajusta extras al rol; sin extras → 8 h ~08:30; sin noche ni fines/feriados."""
     for employee in report.employees:
@@ -65,7 +68,7 @@ def apply_roles_to_attendance(
 
     names = [employee.name for employee in report.employees]
     year = report.year or date.today().year
-    holidays = ecuador_holidays(year)
+    holidays = ecuador_holidays(year) | (extra_holidays or set())
     matched: set[str] = set()
 
     for rol in roles:
@@ -228,6 +231,20 @@ def _reshape_within_day_window(
             end = latest
     day.clock_in = start
     day.clock_out = end
+    _ensure_span_covers_lunch(day, lunch_min if schedule != SCHEDULE_OFFICE else _lunch_minutes(day))
+
+
+def _ensure_span_covers_lunch(day: AttendanceDay, lunch_min: int) -> None:
+    """La jornada debe cubrir el almuerzo (12:00–14:00)."""
+    if not (day.day and day.clock_in and day.clock_out):
+        return
+    window_start = datetime.combine(day.day, LUNCH_WINDOW_START)
+    window_end = datetime.combine(day.day, LUNCH_WINDOW_END)
+    lunch_end_needed = window_start + timedelta(minutes=lunch_min)
+    if day.clock_in >= window_start:
+        day.clock_in = min(day.clock_in, window_start - timedelta(minutes=30))
+    if day.clock_out < lunch_end_needed:
+        day.clock_out = max(lunch_end_needed, window_end)
 
 
 def _natural_entry_time(day: AttendanceDay, *, schedule: str = SCHEDULE_EARLY) -> time:
@@ -254,12 +271,20 @@ def _lunch_minutes(day: AttendanceDay) -> int:
     return LUNCH_MINUTES_OPTIONS[(day.day.day + day.day.month * 3) % len(LUNCH_MINUTES_OPTIONS)]
 
 
+def _lunch_start_in_window(day: AttendanceDay, lunch_min: int) -> datetime:
+    """Inicio de comida dentro de 12:00–14:00 (la comida termina ≤ 14:00)."""
+    max_offset = max(0, 120 - lunch_min)
+    options = list(range(0, max_offset + 1, 5)) or [0]
+    seed = (day.day.day * 11 + day.day.month * 5 + lunch_min) % len(options)
+    return datetime.combine(day.day, LUNCH_WINDOW_START) + timedelta(minutes=options[seed])
+
+
 def _jitter_minutes(day: AttendanceDay, slot: int) -> int:
     return PUNCH_JITTER_MINUTES[(day.day.day * 5 + slot * 11 + day.day.month) % len(PUNCH_JITTER_MINUTES)]
 
 
 def _rebuild_events_for_adjusted(report: AttendanceReport) -> None:
-    """Eventos = Sesiones + almuerzo (Entrada, Salida comida, Entrada, Salida)."""
+    """Eventos = Sesiones + almuerzo 12:00–14:00 (Entrada, Salida comida, Entrada, Salida)."""
     adjusted = {emp.name for emp in report.employees if emp.adjusted_to_rol}
     if not adjusted:
         return
@@ -281,21 +306,27 @@ def _events_with_lunch(employee: AttendanceEmployee, day: AttendanceDay) -> list
     end = day.clock_out
     assert start and end
     lunch = _lunch_minutes(day)
-    paid_seconds = max(60.0, (end - start).total_seconds() - lunch * 60)
-    lunch_start = start + timedelta(seconds=paid_seconds / 2) + timedelta(minutes=_jitter_minutes(day, 1))
-    lunch_end = lunch_start + timedelta(minutes=lunch + _jitter_minutes(day, 2))
+    lunch_start = _lunch_start_in_window(day, lunch)
+    lunch_end = lunch_start + timedelta(minutes=lunch)
+    window_end = datetime.combine(day.day, LUNCH_WINDOW_END)
+    if lunch_end > window_end:
+        lunch_end = window_end
+        lunch_start = lunch_end - timedelta(minutes=lunch)
+
     entrada = start + timedelta(minutes=min(0, _jitter_minutes(day, 0)))
     salida = end + timedelta(minutes=max(0, _jitter_minutes(day, 3)))
     if entrada < start:
         entrada = start
     if salida > end:
         salida = end
-    if lunch_start <= entrada + timedelta(minutes=30) or lunch_end >= salida - timedelta(minutes=5):
-        lunch_start = entrada + timedelta(hours=4)
-        lunch_end = lunch_start + timedelta(minutes=lunch)
-    if lunch_end >= salida:
-        lunch_end = salida - timedelta(minutes=1)
-        lunch_start = max(entrada + timedelta(minutes=30), lunch_end - timedelta(minutes=lunch))
+    # Si la jornada no cubre la comida, ampliar salida (manteniendo entrada).
+    if salida <= lunch_end:
+        salida = lunch_end + timedelta(minutes=5)
+        end = salida
+        day.clock_out = salida
+    if entrada >= lunch_start:
+        entrada = min(entrada, lunch_start - timedelta(minutes=30))
+        day.clock_in = entrada
 
     return [
         AttendanceEvent(employee.employee_id, employee.name, entrada, "Entrada", "Normal"),

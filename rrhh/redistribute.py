@@ -14,9 +14,13 @@ CAP_BONUS_AMOUNT = 250.0
 # 25% noche → ×1.25 (~$2.51), 50% extra → ×1.50 (~$3.01), 100% → ×2.00 (~$4.02).
 HOURS_PER_MONTH = 240.0
 OVERTIME_RATE_FACTOR = {25: 1.25, 50: 1.50, 100: 2.00}
+# Fondos de reserva = (SUELDO + BONIFICACIONES + HORAS EXTRA) × 8.33333%
+FONDOS_RESERVA_RATE = 0.0833333
 # Solo el sueldo queda fijo. La línea "HORAS EXTRA" sin % es el 25% y también
 # se mueve al bucket del 50% junto con el desglose 25/50/100.
 FIXED_KINDS = frozenset({"sueldo"})
+OT_KINDS = frozenset({"horas_extra", "horas_extra_detalle"})
+FONDOS_KIND = "fondos_reserva"
 TEST_BONUS_OPERATORS = (
     "CARLOS BAQUE",
     "GUIDO BAQUE",
@@ -111,6 +115,7 @@ def _apply_bonus(
                 break
 
     _collapse_overtime_to_50pct(adjusted_lines, hourly_cost)
+    _apply_fondos_reserva_formula(adjusted_lines, hourly_cost)
     adjusted_lines = _drop_zero_value_lines(adjusted_lines)
 
     adjusted_hours = round2(
@@ -134,7 +139,9 @@ def _apply_bonus(
             note=(
                 f"{reason} Solo el SUELDO queda fijo. "
                 f"HORAS EXTRA (sin %, el 25%) y el desglose 25/100 pasan al 50% "
-                f"({adjusted_hours:.2f} h). El Total Ingresos no cambia."
+                f"({adjusted_hours:.2f} h). "
+                f"FONDOS RESERVA = (sueldo+bono+HE)×{FONDOS_RESERVA_RATE}. "
+                f"El Total Ingresos no cambia."
             ),
         ),
     )
@@ -199,7 +206,26 @@ def _collapse_to_50_only(
 ) -> AdjustedRol:
     """Sin bono nuevo: concentra 25/100/HORAS EXTRA en solo 50%. Total Ingresos intacto."""
     adjusted_lines = [IncomeLine(**line.__dict__) for line in original_lines]
-    if not _has_non_50_overtime(adjusted_lines):
+    hourly_cost = _hourly_cost_from_sueldo(original_lines)
+    had_mixed = _has_non_50_overtime(adjusted_lines)
+    if had_mixed:
+        _collapse_overtime_to_50pct(adjusted_lines, hourly_cost)
+    _apply_fondos_reserva_formula(adjusted_lines, hourly_cost)
+    adjusted_lines = _drop_zero_value_lines(adjusted_lines)
+    adjusted_hours = round2(
+        sum(line.hours or 0 for line in adjusted_lines if line.kind == "horas_extra_detalle")
+    )
+    adjusted_overtime_amount = sum_amounts(
+        [line.amount for line in adjusted_lines if line.kind == "horas_extra_detalle"]
+    )
+    who = employee_name or "Este operario"
+    changed = had_mixed or abs(adjusted_overtime_amount - original_overtime_amount) > 0.02
+    if not changed:
+        # ¿Cambió fondos?
+        orig_f = sum_amounts([line.amount for line in original_lines if line.kind == FONDOS_KIND])
+        new_f = sum_amounts([line.amount for line in adjusted_lines if line.kind == FONDOS_KIND])
+        changed = abs(orig_f - new_f) > 0.02
+    if not changed:
         return AdjustedRol(
             original_lines=original_lines,
             adjusted_lines=adjusted_lines,
@@ -215,17 +241,6 @@ def _collapse_to_50_only(
                 ),
             ),
         )
-
-    hourly_cost = _hourly_cost_from_sueldo(original_lines)
-    _collapse_overtime_to_50pct(adjusted_lines, hourly_cost)
-    adjusted_lines = _drop_zero_value_lines(adjusted_lines)
-    adjusted_hours = round2(
-        sum(line.hours or 0 for line in adjusted_lines if line.kind == "horas_extra_detalle")
-    )
-    adjusted_overtime_amount = sum_amounts(
-        [line.amount for line in adjusted_lines if line.kind == "horas_extra_detalle"]
-    )
-    who = employee_name or "Este operario"
     return AdjustedRol(
         original_lines=original_lines,
         adjusted_lines=adjusted_lines,
@@ -241,6 +256,7 @@ def _collapse_to_50_only(
                 f"{who} no llega a {cap:.0f} h extra ({original_hours:.2f} h): "
                 f"sin bonificación nueva. HORAS EXTRA (sin %, el 25%) y el desglose "
                 f"25/100 pasan al 50% ({adjusted_hours:.2f} h). "
+                f"FONDOS RESERVA = (sueldo+bono+HE)×{FONDOS_RESERVA_RATE}. "
                 f"El Total Ingresos no cambia."
             ),
         ),
@@ -262,6 +278,129 @@ def _drop_zero_value_lines(lines: list[IncomeLine]) -> list[IncomeLine]:
             continue
         kept.append(line)
     return kept
+
+
+def _apply_fondos_reserva_formula(
+    lines: list[IncomeLine],
+    hourly_cost: float | None,
+) -> None:
+    """
+    FONDOS RESERVA = (SUELDO + BONIFICACIONES + HORAS EXTRA) × 0.0833333.
+    Ajusta HE al 50% para que el Total Ingresos siga cuadrando.
+    """
+    total = _total_ingresos(lines)
+    if total is None:
+        return
+
+    sueldo = sum_amounts([line.amount for line in lines if line.kind == "sueldo"])
+    bonus = sum_amounts([line.amount for line in lines if line.kind == "bonificaciones"])
+    other = sum_amounts(
+        [
+            line.amount
+            for line in lines
+            if line.kind
+            not in {"total", "sueldo", "bonificaciones", FONDOS_KIND, *OT_KINDS}
+        ]
+    )
+
+    # HE*(1+r) + r*(S+B) + S + B + O = T
+    numerator = total - sueldo - bonus - other - FONDOS_RESERVA_RATE * (sueldo + bonus)
+    if numerator < 0:
+        # No alcanza para la fórmula completa con HE>0: HE=0 y fondos = lo que sobre.
+        he_amount = 0.0
+        fondos_amount = round2(max(0.0, total - sueldo - bonus - other))
+    else:
+        he_amount = round2(numerator / (1.0 + FONDOS_RESERVA_RATE))
+        fondos_amount = round2((sueldo + bonus + he_amount) * FONDOS_RESERVA_RATE)
+
+    # Pequeño ajuste de redondeo sobre fondos para no romper el total.
+    provisional = round2(sueldo + bonus + he_amount + fondos_amount + other)
+    drift = round2(total - provisional)
+    if abs(drift) >= 0.01:
+        fondos_amount = round2(fondos_amount + drift)
+        if fondos_amount < 0:
+            he_amount = round2(max(0.0, he_amount + fondos_amount))
+            fondos_amount = 0.0
+
+    _set_overtime_50_amount(lines, he_amount, hourly_cost)
+    _set_fondos_reserva_amount(lines, fondos_amount)
+
+    for line in lines:
+        if line.kind == "total":
+            line.amount = total
+            break
+
+
+def _set_overtime_50_amount(
+    lines: list[IncomeLine],
+    amount: float,
+    hourly_cost: float | None,
+) -> None:
+    detail = [line for line in lines if line.kind == "horas_extra_detalle"]
+    unlabeled = [line for line in lines if line.kind == "horas_extra"]
+    target = next((line for line in detail if line.percent == 50), None)
+    if target is None and detail:
+        target = detail[0]
+        target.percent = 50
+    if target is None and unlabeled:
+        target = unlabeled[0]
+        target.kind = "horas_extra_detalle"
+        target.percent = 50
+        unlabeled = unlabeled[1:]
+    if target is None:
+        if amount <= 0.005:
+            return
+        insert_at = _insert_before_total_index(lines)
+        target = IncomeLine(
+            concept=build_overtime_label(0, 50, "."),
+            amount=0.0,
+            kind="horas_extra_detalle",
+            hours=0.0,
+            percent=50,
+            hours_separator=".",
+        )
+        lines.insert(insert_at, target)
+
+    for line in unlabeled:
+        line.amount = 0.0
+        line.hours = None
+    for line in detail:
+        if line is target:
+            continue
+        line.amount = 0.0
+        line.hours = 0.0
+
+    rate = None
+    if hourly_cost and hourly_cost > 0:
+        rate = hourly_cost * OVERTIME_RATE_FACTOR[50]
+    target.percent = 50
+    target.amount = amount
+    if rate and rate > 0 and amount > 0:
+        target.hours = round2(amount / rate)
+    else:
+        target.hours = 0.0 if amount <= 0 else target.hours
+    target.concept = build_overtime_label(target.hours or 0, 50, target.hours_separator or ".")
+
+
+def _set_fondos_reserva_amount(lines: list[IncomeLine], amount: float) -> None:
+    fondos = next((line for line in lines if line.kind == FONDOS_KIND), None)
+    if fondos is None:
+        if amount <= 0.005:
+            return
+        insert_at = _insert_before_total_index(lines)
+        # Preferir insertar después del sueldo si existe.
+        for index, line in enumerate(lines):
+            if line.kind == "sueldo":
+                insert_at = index + 1
+                break
+        lines.insert(
+            insert_at,
+            IncomeLine(concept="FONDOS RESERVA", amount=amount, kind=FONDOS_KIND),
+        )
+        return
+    fondos.amount = amount
+    if not fondos.concept:
+        fondos.concept = "FONDOS RESERVA"
 
 
 def _has_non_50_overtime(lines: list[IncomeLine]) -> bool:

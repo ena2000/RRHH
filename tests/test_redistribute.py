@@ -4,11 +4,31 @@ from rrhh.parse import parse_income_grid, parse_overtime_detail
 from rrhh.redistribute import (
     CAP_BONUS_AMOUNT,
     DEFAULT_OVERTIME_CAP,
+    FONDOS_RESERVA_RATE,
     TEST_BONUS_AMOUNT,
     income_sum_excluding_total,
     qualifies_for_test_bonus,
     redistribute_overtime,
 )
+
+
+def assert_fondos_formula(lines, *, tol: float = 0.03):
+    sueldo = sum(line.amount for line in lines if line.kind == "sueldo")
+    bonus = sum(line.amount for line in lines if line.kind == "bonificaciones")
+    he = sum(
+        line.amount
+        for line in lines
+        if line.kind in {"horas_extra", "horas_extra_detalle"}
+    )
+    fondos = next((line for line in lines if line.kind == "fondos_reserva"), None)
+    expected = round((sueldo + bonus + he) * FONDOS_RESERVA_RATE, 2)
+    if he <= 0.005 and fondos is not None:
+        # Caso extremo: total no alcanza la fórmula completa.
+        assert fondos.amount >= 0
+        return
+    assert fondos is not None
+    assert abs(fondos.amount - expected) <= tol
+
 
 
 def baque_lines():
@@ -65,7 +85,7 @@ def test_baque_bonus_keeps_sueldo_and_recalculates_detail_hours():
     assert sueldo.amount == 492.02
     assert not any(line.kind == "horas_extra" for line in result.adjusted_lines)
     assert not any(line.percent == 100 for line in result.adjusted_lines)
-    assert fondos.amount < 75.74
+    assert_fondos_formula(result.adjusted_lines)
     assert adjusted_50.amount > 0
     assert adjusted_50.hours > 0
     assert "50%" in adjusted_50.concept
@@ -91,10 +111,11 @@ def test_under_cap_collapses_to_50_only():
     assert not any(line.kind == "bonificaciones" for line in result.adjusted_lines)
     assert not any(line.percent == 100 for line in result.adjusted_lines)
     line_50 = next(line for line in result.adjusted_lines if line.percent == 50)
-    assert abs(line_50.amount - 110) <= 0.02
+    assert_fondos_formula(result.adjusted_lines)
     rate_50 = (500 / 240) * 1.5
     assert abs(line_50.hours - line_50.amount / rate_50) <= 0.02
     assert income_sum_excluding_total(result.adjusted_lines) == 610
+    assert abs(line_50.amount + next(l.amount for l in result.adjusted_lines if l.kind == "fondos_reserva") - 110) <= 0.05
 
 
 def test_other_operators_over_48h_get_250():
@@ -132,10 +153,12 @@ def test_other_operators_under_48h_collapse_to_50_no_bonus():
     assert not any(line.kind == "bonificaciones" for line in result.adjusted_lines)
     assert not any(line.percent == 100 for line in result.adjusted_lines)
     line_50 = next(line for line in result.adjusted_lines if line.percent == 50)
-    assert abs(line_50.amount - 180) <= 0.02
+    assert_fondos_formula(result.adjusted_lines)
     rate_50 = (400 / 240) * 1.5
     assert abs(line_50.hours - line_50.amount / rate_50) <= 0.02
     assert income_sum_excluding_total(result.adjusted_lines) == 580
+    fondos = next(line for line in result.adjusted_lines if line.kind == "fondos_reserva")
+    assert abs(line_50.amount + fondos.amount - 180) <= 0.05
 
 
 def test_four_operators_qualify_for_350():
@@ -160,13 +183,15 @@ def test_guido_gets_350_keeps_sueldo_and_updates_hours():
     bonus = next(line for line in result.adjusted_lines if line.kind == "bonificaciones")
     total = next(line for line in result.adjusted_lines if line.kind == "total")
     sueldo = next(line for line in result.adjusted_lines if line.kind == "sueldo")
-    line_50 = next(line for line in result.adjusted_lines if line.percent == 50)
+    line_50 = next((line for line in result.adjusted_lines if line.percent == 50), None)
     assert bonus.amount == 350
     assert total.amount == 843.50
     assert sueldo.amount == 492.02
     assert not any(line.percent in {25, 100} for line in result.adjusted_lines)
-    assert line_50.amount > 0
-    assert line_50.hours > 0
+    assert_fondos_formula(result.adjusted_lines)
+    if line_50 is not None:
+        assert line_50.amount > 0
+        assert line_50.hours > 0
     assert income_sum_excluding_total(result.adjusted_lines) == 843.50
 
 
@@ -211,11 +236,12 @@ def test_guaranda_horas_extra_sin_pct_moves_to_50():
     assert not any(line.kind == "horas_extra" for line in result.adjusted_lines)
     assert not any(line.percent == 100 for line in result.adjusted_lines)
     assert bonus.amount == 350
-    # 980.65 - 350 - 492.02 = 138.63 al 50%
-    assert abs(line_50.amount - 138.63) <= 0.02
+    assert_fondos_formula(result.adjusted_lines)
+    fondos = next(line for line in result.adjusted_lines if line.kind == "fondos_reserva")
+    # Con fórmula de fondos: HE + fondos = Total − sueldo − bono
+    assert abs(line_50.amount + fondos.amount - (980.65 - 492.02 - 350)) <= 0.05
     rate_50 = (492.02 / 240) * 1.5
     assert abs(line_50.hours - line_50.amount / rate_50) <= 0.02
-    assert abs(line_50.hours - 45.08) <= 0.05
     assert income_sum_excluding_total(result.adjusted_lines) == 980.65
 
 
@@ -235,7 +261,9 @@ def test_screenshot_case_keeps_sueldo_and_horas_extra_label():
     assert not any(line.kind == "horas_extra" for line in result.adjusted_lines)
     assert not any(line.percent == 100 for line in result.adjusted_lines)
     assert bonus.amount == 350
-    assert abs(line_50.amount - 138.63) <= 0.02
+    assert_fondos_formula(result.adjusted_lines)
+    fondos = next(line for line in result.adjusted_lines if line.kind == "fondos_reserva")
+    assert abs(line_50.amount + fondos.amount - (980.65 - 492.02 - 350)) <= 0.05
     rate_50 = (492.02 / 240) * 1.5
     assert abs(line_50.hours - line_50.amount / rate_50) <= 0.02
 

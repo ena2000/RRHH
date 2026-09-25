@@ -268,7 +268,7 @@ async def procesar_asistencia(
     if batch_id and batch_id in BATCHES:
         roles = list(BATCHES[batch_id]["roles"])
         cap = float(BATCHES[batch_id].get("cap") or DEFAULT_OVERTIME_CAP)
-        apply_roles_to_attendance(report, roles, cap)
+        apply_roles_to_attendance(report, roles, cap, extra_holidays=extra)
     reconcile = reconcile_with_roles(report, roles)
     workbook = build_attendance_workbook(report, reconcile)
     download_name = attendance_export_name(name, modified=bool(roles) or report.modified)

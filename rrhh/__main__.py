@@ -1,6 +1,7 @@
-"""Punto de entrada: python -m rrhh.web"""
+"""Punto de entrada: python -m rrhh"""
 
 import uvicorn
 
 if __name__ == "__main__":
-    uvicorn.run("rrhh.web:app", host="127.0.0.1", port=43126, reload=False)
+    # 0.0.0.0 = accesible en la red local (misma Wi‑Fi/LAN), no solo en este PC.
+    uvicorn.run("rrhh.web:app", host="0.0.0.0", port=43126, reload=False)

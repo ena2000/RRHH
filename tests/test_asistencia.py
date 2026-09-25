@@ -304,8 +304,7 @@ def test_attendance_rewritten_to_adjusted_rol_hours():
 
     baque_rol = next(rol for rol in roles if "BAQUE" in rol.employee_name)
     expected_50 = next(line for line in baque_rol.adjusted.adjusted_lines if line.percent == 50).hours
-    expected_100 = next(line for line in baque_rol.adjusted.adjusted_lines if line.percent == 100).hours
-    assert expected_100 == 0
+    assert not any(line.percent == 100 and (line.hours or 0) > 0 for line in baque_rol.adjusted.adjusted_lines)
     assert baque.extra_50 == expected_50
     assert baque.extra_100 == 0
     assert baque.extra_25 == 0
@@ -319,7 +318,7 @@ def test_attendance_rewritten_to_adjusted_rol_hours():
     expected_malats_50 = next(
         line for line in malats_rol.adjusted.adjusted_lines if line.percent == 50
     ).hours
-    assert next(line for line in malats_rol.adjusted.adjusted_lines if line.percent == 100).hours == 0
+    assert not any(line.percent == 100 for line in malats_rol.adjusted.adjusted_lines)
     assert malats.extra_50 == expected_malats_50
     assert malats.extra_100 == 0
     assert malats.extra_25 == 0
@@ -328,8 +327,7 @@ def test_attendance_rewritten_to_adjusted_rol_hours():
     expected_moran_50 = next(
         line for line in moran_rol.adjusted.adjusted_lines if line.percent == 50
     ).hours
-    assert next(line for line in moran_rol.adjusted.adjusted_lines if line.percent == 25).hours == 0
-    assert next(line for line in moran_rol.adjusted.adjusted_lines if line.percent == 100).hours == 0
+    assert not any(line.percent in {25, 100} for line in moran_rol.adjusted.adjusted_lines)
     assert moran.extra_50 == expected_moran_50
     assert moran.extra_25 == 0
     assert moran.extra_100 == 0
@@ -373,8 +371,7 @@ def test_sample_pdf_roundtrip_and_excel_format():
     apply_roles_to_attendance(report, roles)
     baque = next(emp for emp in report.employees if "BAQUE" in emp.name)
     expected_50 = next(line for line in roles[0].adjusted.adjusted_lines if line.percent == 50).hours
-    expected_100 = next(line for line in roles[0].adjusted.adjusted_lines if line.percent == 100).hours
-    assert expected_100 == 0
+    assert not any(line.percent == 100 for line in roles[0].adjusted.adjusted_lines)
     assert baque.extra_50 == expected_50
     assert baque.extra_100 == 0
     cruce = reconcile_with_roles(report, roles)
@@ -461,7 +458,7 @@ def test_api_roles_then_modified_asistencia_excel():
     baque_meta = next(rol for rol in roles.json()["roles"] if "BAQUE" in rol["employeeName"])
     assert baque["extra50"] == next(line for line in baque_meta["adjustedLines"] if line.get("percent") == 50)["hours"]
     assert baque["extra100"] == 0
-    assert next(line for line in baque_meta["adjustedLines"] if line.get("percent") == 100)["hours"] == 0
+    assert not any(line.get("percent") == 100 for line in baque_meta["adjustedLines"])
     assert baque["adjustedToRol"] is True
     assert baque_meta["meta"]["adjusted_hours"] < 101
     malats = next(emp for emp in payload["employees"] if "MALATS" in emp["name"])
@@ -470,7 +467,7 @@ def test_api_roles_then_modified_asistencia_excel():
         line for line in malats_meta["adjustedLines"] if line.get("percent") == 50
     )["hours"]
     assert malats["extra100"] == 0
-    assert next(line for line in malats_meta["adjustedLines"] if line.get("percent") == 100)["hours"] == 0
+    assert not any(line.get("percent") == 100 for line in malats_meta["adjustedLines"])
 
     baque_row = next(row for row in payload["reconcile"] if "BAQUE" in row["employeeName"])
     malats_row = next(row for row in payload["reconcile"] if "MALATS" in row["employeeName"])

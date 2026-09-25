@@ -111,6 +111,7 @@ def _apply_bonus(
                 break
 
     _collapse_overtime_to_50pct(adjusted_lines, hourly_cost)
+    adjusted_lines = _drop_zero_value_lines(adjusted_lines)
 
     adjusted_hours = round2(
         sum(line.hours or 0 for line in adjusted_lines if line.kind == "horas_extra_detalle")
@@ -217,6 +218,7 @@ def _collapse_to_50_only(
 
     hourly_cost = _hourly_cost_from_sueldo(original_lines)
     _collapse_overtime_to_50pct(adjusted_lines, hourly_cost)
+    adjusted_lines = _drop_zero_value_lines(adjusted_lines)
     adjusted_hours = round2(
         sum(line.hours or 0 for line in adjusted_lines if line.kind == "horas_extra_detalle")
     )
@@ -243,6 +245,23 @@ def _collapse_to_50_only(
             ),
         ),
     )
+
+
+def _drop_zero_value_lines(lines: list[IncomeLine]) -> list[IncomeLine]:
+    """Quita conceptos en $0 o 0 h (excepto Total Ingresos)."""
+    kept: list[IncomeLine] = []
+    for line in lines:
+        if line.kind == "total":
+            kept.append(line)
+            continue
+        amount = line.amount or 0.0
+        hours = line.hours
+        if abs(amount) < 0.005:
+            continue
+        if hours is not None and abs(hours) < 0.005:
+            continue
+        kept.append(line)
+    return kept
 
 
 def _has_non_50_overtime(lines: list[IncomeLine]) -> bool:

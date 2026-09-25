@@ -24,15 +24,15 @@ def test_excel_roundtrip_inserts_bonus():
     assert "BONIFICACIONES" in concepts
     overtime_concepts = [c for c in concepts if isinstance(c, str) and "HORAS EXTRA (" in c]
     assert any("hrs. al 50%)" in c for c in overtime_concepts)
-    assert any("hrs. al 100%)" in c for c in overtime_concepts)
+    assert not any("hrs. al 100%)" in c for c in overtime_concepts)
     assert all("33.50" not in c and "67.50" not in c for c in overtime_concepts)
 
     bonus_row = next(row for row in grid if row[0] == "BONIFICACIONES")
-    overtime_row = next(row for row in grid if isinstance(row[0], str) and "al 100%)" in row[0])
+    overtime_row = next(row for row in grid if isinstance(row[0], str) and "al 50%)" in row[0])
     total_row = next(row for row in grid if row[0] == "Total Ingresos")
     assert float(bonus_row[1]) == 350
     assert float(total_row[1]) == 984.98
-    assert grid.index(bonus_row) == grid.index(overtime_row) + 1
+    assert grid.index(overtime_row) < grid.index(bonus_row) < grid.index(total_row)
 
 
 def test_zip_contains_every_adjusted_excel():
@@ -101,13 +101,23 @@ def test_keeps_times_new_roman_bold_and_fill():
     output = build_adjusted_workbook(parsed)
     result = load_workbook(BytesIO(output)).active
 
-    overtime = next(cell for row in result.iter_rows() for cell in row if isinstance(cell.value, str) and cell.value.startswith("HORAS EXTRA"))
+    overtime = next(
+        (
+            cell
+            for row in result.iter_rows()
+            for cell in row
+            if isinstance(cell.value, str) and cell.value.startswith("HORAS EXTRA")
+        ),
+        None,
+    )
     bonus = next(cell for row in result.iter_rows() for cell in row if cell.value == "BONIFICACIONES")
     total = next(cell for row in result.iter_rows() for cell in row if cell.value == "Total Ingresos")
     bonus_amount = result.cell(bonus.row, 2)
 
-    assert overtime.font.name == "Times New Roman"
-    assert overtime.font.size == 12
+    # Con bono $350 el cupo flexible puede quedar en 0 → se borran líneas en $0.
+    if overtime is not None:
+        assert overtime.font.name == "Times New Roman"
+        assert overtime.font.size == 12
     assert bonus.font.name == "Times New Roman"
     assert bonus.font.size == 12
     assert bonus.font.bold is not True
@@ -138,19 +148,16 @@ def test_keeps_original_font_and_bold():
         for cell in row
         if isinstance(cell.value, str) and "al 50%)" in cell.value and "HORAS EXTRA" in cell.value
     )
-    overtime_100 = next(
-        cell
+    assert not any(
+        isinstance(cell.value, str) and "al 100%)" in cell.value and "HORAS EXTRA" in cell.value
         for row in sheet.iter_rows()
         for cell in row
-        if isinstance(cell.value, str) and "al 100%)" in cell.value and "HORAS EXTRA" in cell.value
     )
     bonus = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "BONIFICACIONES")
     total = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "Total Ingresos")
 
     assert "33.50" not in str(overtime_50.value)
-    assert "67.50" not in str(overtime_100.value)
     assert overtime_50.font.name == "Arial"
-    assert overtime_100.font.name == "Arial"
     assert bonus.font.name == "Arial"
     assert total.font.name == "Arial"
     assert total.font.bold is True

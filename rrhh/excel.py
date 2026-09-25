@@ -269,7 +269,11 @@ def apply_adjusted_lines(
             ),
             None,
         )
-        if adjusted is not None:
+        if adjusted is None or abs(adjusted.amount or 0) < 0.005:
+            if original.concept_cell:
+                _write_cell(sheet, original.concept_cell.r, original.concept_cell.c, "")
+            _write_cell(sheet, original.amount_cell.r, original.amount_cell.c, "")
+        else:
             _write_number(sheet, original.amount_cell.r, original.amount_cell.c, adjusted.amount)
 
     original_bonus = next((line for line in original_lines if line.kind == "bonificaciones"), None)

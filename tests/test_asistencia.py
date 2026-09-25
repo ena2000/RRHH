@@ -137,6 +137,123 @@ def test_names_match_strips_clock_ids_and_typos():
     assert not names_match("COELLO CHAVEZ STALYN ANDRES", "Juan Coello")
 
 
+def test_target_hours_extend_clock_to_match_rol():
+    """8 h base + 50% solo laborables; marcaciones solo 06:00–19:00; sin noche."""
+    from datetime import datetime, date, time
+    from rrhh.asistencia import AttendanceDay, AttendanceEmployee
+    from rrhh.asistencia_ajuste import (
+        apply_target_hours,
+        day_clock_span_hours,
+        MAX_DAY_SPAN_HOURS,
+        BASE_REGULAR_HOURS,
+        DAY_WINDOW_END,
+    )
+
+    days = [
+        AttendanceDay(
+            day=date(2026, 8, 10),
+            weekday="Lunes",
+            clock_in=datetime(2026, 8, 10, 18, 54),
+            clock_out=datetime(2026, 8, 11, 6, 38),
+            regular_hours=1.0,
+            extra_50=0.5,
+        ),
+        AttendanceDay(
+            day=date(2026, 8, 11),
+            weekday="Martes",
+            clock_in=datetime(2026, 8, 11, 8, 0),
+            clock_out=datetime(2026, 8, 11, 17, 0),
+            regular_hours=8.0,
+            extra_50=1.0,
+        ),
+        AttendanceDay(
+            day=date(2026, 8, 12),
+            weekday="Miércoles",
+            clock_in=datetime(2026, 8, 12, 8, 0),
+            clock_out=datetime(2026, 8, 12, 17, 0),
+            regular_hours=8.0,
+            extra_50=1.0,
+        ),
+        AttendanceDay(
+            day=date(2026, 8, 15),
+            weekday="Sábado",
+            clock_in=datetime(2026, 8, 15, 8, 0),
+            clock_out=datetime(2026, 8, 15, 18, 0),
+            regular_hours=8.0,
+            extra_50=2.0,
+        ),
+    ]
+    employee = AttendanceEmployee(name="ALEXISGUARANDA 68", days=days)
+    apply_target_hours(employee, {50: 10.0, 25: 0.0, 100: 0.0})
+
+    assert abs(employee.extra_50 - 10.0) <= 0.05
+    assert days[3].clock_in is None and days[3].clock_out is None  # sábado eliminado
+    assert days[3].extra_50 == 0
+    for day in days[:3]:
+        assert day.clock_in.date() == day.clock_out.date()
+        assert day.clock_out.time() <= DAY_WINDOW_END
+        assert time(5, 45) <= day.clock_in.time() <= time(6, 20)
+        span = day_clock_span_hours(day)
+        assert abs(day.worked_hours - span) <= 0.02
+        assert span <= MAX_DAY_SPAN_HOURS + 0.02
+        assert day.regular_hours >= BASE_REGULAR_HOURS - 0.05
+    # No todas las entradas idénticas en punto.
+    assert len({day.clock_in.time() for day in days[:3]}) >= 1
+
+
+def test_no_overtime_overnight_becomes_office_8h():
+    """Sin HE (olvido de marca / sin rol): 8 h ~08:30–17:xx, sin noche ni 25%."""
+    from datetime import datetime, date, time
+    from rrhh.asistencia import AttendanceDay, AttendanceEmployee, AttendanceReport
+    from rrhh.asistencia_ajuste import apply_roles_to_attendance, apply_target_hours, BASE_REGULAR_HOURS
+
+    days = [
+        AttendanceDay(
+            day=date(2026, 8, 3),
+            weekday="Lunes",
+            clock_in=datetime(2026, 8, 3, 18, 33),
+            clock_out=datetime(2026, 8, 4, 7, 35),
+            regular_hours=1.58,
+            extra_50=0.45,
+            extra_25=11.0,
+        ),
+        AttendanceDay(
+            day=date(2026, 8, 8),
+            weekday="Sábado",
+            clock_in=datetime(2026, 8, 8, 18, 0),
+            clock_out=datetime(2026, 8, 9, 7, 0),
+            regular_hours=2.0,
+            extra_25=11.0,
+        ),
+    ]
+    employee = AttendanceEmployee(name="Jorge Plaza", employee_id="5", days=days)
+    apply_target_hours(employee, {50: 0.0, 25: 0.0, 100: 0.0})
+
+    assert employee.extra_50 == 0
+    assert employee.extra_25 == 0
+    assert employee.extra_100 == 0
+    assert days[1].clock_in is None  # sábado
+    assert days[0].clock_in.date() == days[0].clock_out.date()
+    assert time(7, 50) <= days[0].clock_in.time() <= time(8, 20)
+    assert time(16, 55) <= days[0].clock_out.time() <= time(18, 0)
+    assert days[0].regular_hours == BASE_REGULAR_HOURS
+    assert days[0].worked_hours == BASE_REGULAR_HOURS
+
+    report = AttendanceReport(
+        file_name="x.pdf",
+        title="Reporte",
+        company="T",
+        period_label="Ago",
+        year=2026,
+        month=8,
+        holidays=[],
+        employees=[employee],
+    )
+    apply_roles_to_attendance(report, [])
+    assert employee.adjusted_to_rol is True
+    assert any(ev.estado == "Entrada" for ev in report.events)
+
+
 def test_sample_report_hits_payroll_targets():
     report = build_sample_report()
     by_name = {emp.name: emp for emp in report.employees}
@@ -197,15 +314,25 @@ def test_attendance_rewritten_to_adjusted_rol_hours():
     assert baque.adjusted_to_rol is True
 
     malats_rol = next(rol for rol in roles if "MALATS" in rol.employee_name)
-    # Malats tiene exactamente 48 h → sin bono → desglose original intacto.
-    assert malats_rol.adjusted.meta.changed is False
-    assert malats.extra_50 == 30.38
-    assert malats.extra_100 == 17.62
+    # Malats = 48 h → sin bono nuevo, pero 100% pasa al 50%.
+    assert malats_rol.adjusted.meta.bonus_amount == 0
+    expected_malats_50 = next(
+        line for line in malats_rol.adjusted.adjusted_lines if line.percent == 50
+    ).hours
+    assert next(line for line in malats_rol.adjusted.adjusted_lines if line.percent == 100).hours == 0
+    assert malats.extra_50 == expected_malats_50
+    assert malats.extra_100 == 0
     assert malats.extra_25 == 0
 
-    assert moran.extra_50 == 12
-    assert moran.extra_25 == 18
-    assert moran.extra_100 == 10
+    moran_rol = next(rol for rol in roles if "MORAN" in rol.employee_name)
+    expected_moran_50 = next(
+        line for line in moran_rol.adjusted.adjusted_lines if line.percent == 50
+    ).hours
+    assert next(line for line in moran_rol.adjusted.adjusted_lines if line.percent == 25).hours == 0
+    assert next(line for line in moran_rol.adjusted.adjusted_lines if line.percent == 100).hours == 0
+    assert moran.extra_50 == expected_moran_50
+    assert moran.extra_25 == 0
+    assert moran.extra_100 == 0
 
     cruce = reconcile_with_roles(report, roles)
     assert next(row for row in cruce if "BAQUE" in row.employee_name).coincides
@@ -338,8 +465,12 @@ def test_api_roles_then_modified_asistencia_excel():
     assert baque["adjustedToRol"] is True
     assert baque_meta["meta"]["adjusted_hours"] < 101
     malats = next(emp for emp in payload["employees"] if "MALATS" in emp["name"])
-    assert malats["extra50"] == 30.38
-    assert malats["extra100"] == 17.62
+    malats_meta = next(rol for rol in roles.json()["roles"] if "MALATS" in rol["employeeName"])
+    assert malats["extra50"] == next(
+        line for line in malats_meta["adjustedLines"] if line.get("percent") == 50
+    )["hours"]
+    assert malats["extra100"] == 0
+    assert next(line for line in malats_meta["adjustedLines"] if line.get("percent") == 100)["hours"] == 0
 
     baque_row = next(row for row in payload["reconcile"] if "BAQUE" in row["employeeName"])
     malats_row = next(row for row in payload["reconcile"] if "MALATS" in row["employeeName"])

@@ -67,19 +67,13 @@ def redistribute_overtime(
             ),
         )
 
-    return AdjustedRol(
-        original_lines=original_lines,
-        adjusted_lines=original_lines,
-        meta=_unchanged_meta(
-            original_hours,
-            original_overtime_amount,
-            cap,
-            extra=(
-                f"No llega a {cap:.0f} h extra ({original_hours:.2f} h). "
-                f"Solo los 4 de prueba llevan ${TEST_BONUS_AMOUNT:.0f}; "
-                f"el resto con más de {cap:.0f} h lleva ${CAP_BONUS_AMOUNT:.0f}."
-            ),
-        ),
+    # Menos de 48 h (o exactamente el tope): sin bono nuevo, pero todo al 50%.
+    return _collapse_to_50_only(
+        original_lines,
+        original_hours,
+        original_overtime_amount,
+        cap,
+        employee_name=employee_name,
     )
 
 
@@ -192,6 +186,77 @@ def _scale_amounts(lines: list[IncomeLine], leftover: float) -> list[IncomeLine]
             assigned = round2(assigned + copy.amount)
         scaled.append(copy)
     return scaled
+
+
+def _collapse_to_50_only(
+    original_lines: list[IncomeLine],
+    original_hours: float,
+    original_overtime_amount: float,
+    cap: float,
+    *,
+    employee_name: str,
+) -> AdjustedRol:
+    """Sin bono nuevo: concentra 25/100/HORAS EXTRA en solo 50%. Total Ingresos intacto."""
+    adjusted_lines = [IncomeLine(**line.__dict__) for line in original_lines]
+    if not _has_non_50_overtime(adjusted_lines):
+        return AdjustedRol(
+            original_lines=original_lines,
+            adjusted_lines=adjusted_lines,
+            meta=_unchanged_meta(
+                original_hours,
+                original_overtime_amount,
+                cap,
+                extra=(
+                    f"No llega a {cap:.0f} h extra ({original_hours:.2f} h) y ya está "
+                    f"solo al 50%. Sin bonificación nueva "
+                    f"(los 4 de prueba llevan ${TEST_BONUS_AMOUNT:.0f}; "
+                    f"el resto con más de {cap:.0f} h lleva ${CAP_BONUS_AMOUNT:.0f})."
+                ),
+            ),
+        )
+
+    hourly_cost = _hourly_cost_from_sueldo(original_lines)
+    _collapse_overtime_to_50pct(adjusted_lines, hourly_cost)
+    adjusted_hours = round2(
+        sum(line.hours or 0 for line in adjusted_lines if line.kind == "horas_extra_detalle")
+    )
+    adjusted_overtime_amount = sum_amounts(
+        [line.amount for line in adjusted_lines if line.kind == "horas_extra_detalle"]
+    )
+    who = employee_name or "Este operario"
+    return AdjustedRol(
+        original_lines=original_lines,
+        adjusted_lines=adjusted_lines,
+        meta=AdjustmentMeta(
+            changed=True,
+            original_hours=original_hours,
+            adjusted_hours=adjusted_hours,
+            original_overtime_amount=original_overtime_amount,
+            adjusted_overtime_amount=adjusted_overtime_amount,
+            bonus_amount=0,
+            cap=cap,
+            note=(
+                f"{who} no llega a {cap:.0f} h extra ({original_hours:.2f} h): "
+                f"sin bonificación nueva. HORAS EXTRA (sin %, el 25%) y el desglose "
+                f"25/100 pasan al 50% ({adjusted_hours:.2f} h). "
+                f"El Total Ingresos no cambia."
+            ),
+        ),
+    )
+
+
+def _has_non_50_overtime(lines: list[IncomeLine]) -> bool:
+    for line in lines:
+        if line.kind == "horas_extra" and (line.amount or 0) > 0:
+            return True
+        if (
+            line.kind == "horas_extra_detalle"
+            and line.percent
+            and line.percent != 50
+            and ((line.amount or 0) > 0 or (line.hours or 0) > 0)
+        ):
+            return True
+    return False
 
 
 def _collapse_overtime_to_50pct(lines: list[IncomeLine], hourly_cost: float | None) -> None:

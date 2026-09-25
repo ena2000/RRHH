@@ -39,7 +39,7 @@ def test_process_and_export_zip():
     assert response.status_code == 200
     payload = response.json()
     assert payload["count"] == 2
-    assert payload["changedCount"] == 1
+    assert payload["changedCount"] == 2
     batch_id = payload["batchId"]
 
     zip_response = client.get(f"/api/export/{batch_id}.zip")

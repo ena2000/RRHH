@@ -87,7 +87,7 @@ def test_baque_bonus_keeps_sueldo_and_recalculates_detail_hours():
     ) == 984.98
 
 
-def test_under_cap_unchanged():
+def test_under_cap_collapses_to_50_only():
     lines = [
         IncomeLine("SUELDO", 500, "sueldo"),
         IncomeLine("HORAS EXTRA (10.00 hrs. al 50%)", 30, "horas_extra_detalle", hours=10, percent=50),
@@ -95,8 +95,16 @@ def test_under_cap_unchanged():
         IncomeLine("Total Ingresos", 610, "total"),
     ]
     result = redistribute_overtime(lines, 48)
-    assert result.meta.changed is False
+    assert result.meta.changed is True
+    assert result.meta.bonus_amount == 0
     assert not any(line.kind == "bonificaciones" for line in result.adjusted_lines)
+    line_50 = next(line for line in result.adjusted_lines if line.percent == 50)
+    line_100 = next(line for line in result.adjusted_lines if line.percent == 100)
+    assert line_100.amount == 0 and line_100.hours == 0
+    assert abs(line_50.amount - 110) <= 0.02
+    rate_50 = (500 / 240) * 1.5
+    assert abs(line_50.hours - line_50.amount / rate_50) <= 0.02
+    assert income_sum_excluding_total(result.adjusted_lines) == 610
 
 
 def test_other_operators_over_48h_get_250():
@@ -123,7 +131,7 @@ def test_other_operators_over_48h_get_250():
     assert income_sum_excluding_total(result.adjusted_lines) == 820
 
 
-def test_other_operators_under_48h_unchanged():
+def test_other_operators_under_48h_collapse_to_50_no_bonus():
     lines = [
         IncomeLine("SUELDO", 400, "sueldo"),
         IncomeLine("HORAS EXTRA (20.00 hrs. al 50%)", 100, "horas_extra_detalle", hours=20, percent=50),
@@ -131,9 +139,16 @@ def test_other_operators_under_48h_unchanged():
         IncomeLine("Total Ingresos", 580, "total"),
     ]
     result = redistribute_overtime(lines, 48, "PEREZ ANDRADE MARIA JOSE")
-    assert result.meta.changed is False
+    assert result.meta.changed is True
     assert result.meta.bonus_amount == 0
     assert not any(line.kind == "bonificaciones" for line in result.adjusted_lines)
+    line_50 = next(line for line in result.adjusted_lines if line.percent == 50)
+    line_100 = next(line for line in result.adjusted_lines if line.percent == 100)
+    assert line_100.amount == 0 and line_100.hours == 0
+    assert abs(line_50.amount - 180) <= 0.02
+    rate_50 = (400 / 240) * 1.5
+    assert abs(line_50.hours - line_50.amount / rate_50) <= 0.02
+    assert income_sum_excluding_total(result.adjusted_lines) == 580
 
 
 def test_four_operators_qualify_for_350():

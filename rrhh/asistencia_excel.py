@@ -1,46 +1,63 @@
 from __future__ import annotations
 
 import io
+import math
 import re
 import unicodedata
+from datetime import datetime
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.worksheet import Worksheet
 
 from rrhh.asistencia import AttendanceEmployee, AttendanceEvent, AttendanceReport, EmployeeReconcile
 from rrhh.export_zip import unique_name
 from rrhh.nombres import names_match
 
-# Mismo estilo que ASISTENCIA AGOSTO 2026.xlsx (export del reloj).
-HEADER_FONT = Font(bold=True)
-BODY_FONT = Font(name="Calibri", size=11)
-TITLE_FONT = Font(name="Calibri", bold=True, size=12)
-THIN = Border(
+# Estilo del Excel del reloj (Downloads) + título/pie del PDF "Reporte de Eventos".
+FONT_NAME = "Tahoma"
+BODY_SIZE = 9.5
+TITLE_SIZE = 20
+ROWS_PER_PAGE = 38  # aprox. filas de datos visibles por página del PDF
+
+THIN_SIDE = Side(style="thin", color="000000")
+THICK_SIDE = Side(style="medium", color="000000")
+THIN = Border(left=THIN_SIDE, right=THIN_SIDE, top=THIN_SIDE, bottom=THIN_SIDE)
+HEADER_BORDER = Border(left=THIN_SIDE, right=THIN_SIDE, top=THICK_SIDE, bottom=THICK_SIDE)
+TITLE_BORDER = Border(bottom=THICK_SIDE)
+
+BODY_FONT = Font(name=FONT_NAME, size=BODY_SIZE)
+HEADER_FONT = Font(name=FONT_NAME, size=BODY_SIZE, bold=True)
+TITLE_FONT = Font(name=FONT_NAME, size=TITLE_SIZE, bold=True)
+FOOTER_FONT = Font(name=FONT_NAME, size=8)
+CRUCE_TITLE_FONT = Font(name=FONT_NAME, size=12, bold=True)
+HEADER_FILL = PatternFill("solid", fgColor="D9E2F3")
+OK_FILL = PatternFill("solid", fgColor="E7F4EC")
+BAD_FILL = PatternFill("solid", fgColor="FDE8E6")
+CRUCE_THIN = Border(
     left=Side(style="thin", color="B0B0B0"),
     right=Side(style="thin", color="B0B0B0"),
     top=Side(style="thin", color="B0B0B0"),
     bottom=Side(style="thin", color="B0B0B0"),
 )
-HEADER_FILL = PatternFill("solid", fgColor="D9E2F3")
-OK_FILL = PatternFill("solid", fgColor="E7F4EC")
-BAD_FILL = PatternFill("solid", fgColor="FDE8E6")
 
 
 def build_attendance_workbook(report: AttendanceReport, reconcile: list[EmployeeReconcile] | None = None) -> bytes:
     workbook = Workbook()
+    generated_at = datetime.now()
 
     eventos = workbook.active
     eventos.title = "Eventos"
-    _write_eventos_sheet(eventos, report)
+    _write_eventos_sheet(eventos, report, generated_at)
 
     sesiones = workbook.create_sheet("Sesiones")
-    _write_sesiones_sheet(sesiones, report)
+    _write_sesiones_sheet(sesiones, report, generated_at)
 
     resumen = workbook.create_sheet("Resumen recargos")
-    _write_resumen_sheet(resumen, report)
+    _write_resumen_sheet(resumen, report, generated_at)
 
     if reconcile:
         cruce = workbook.create_sheet("Cruce con roles")
@@ -117,19 +134,22 @@ def attendance_export_name(file_name: str, modified: bool = True) -> str:
     return f"{stem}.xlsx"
 
 
-def _write_plain_header(sheet: Worksheet, headers: list[str]) -> None:
+def _write_eventos_sheet(sheet: Worksheet, report: AttendanceReport, generated_at: datetime) -> None:
+    headers = ["ID", "Nombre", "Fecha / Hora", "Estado", "Tipo de Registro"]
+    col_count = len(headers)
+    header_row = _write_report_title(sheet, "Reporte de Eventos", col_count)
+
     for col, header in enumerate(headers, start=1):
-        cell = sheet.cell(1, col, header)
+        cell = sheet.cell(header_row, col, header)
         cell.font = HEADER_FONT
-
-
-def _write_eventos_sheet(sheet: Worksheet, report: AttendanceReport) -> None:
-    _write_plain_header(sheet, ["ID", "Nombre", "Fecha / Hora", "Estado", "Tipo de Registro"])
+        cell.border = HEADER_BORDER
+        cell.alignment = Alignment(horizontal="left", vertical="center")
 
     events = report.events or _fallback_events(report.employees)
-    for row, event in enumerate(events, start=2):
+    row = header_row + 1
+    for event in events:
         values = [
-            str(event.employee_id) if event.employee_id not in (None, "") else "",
+            _id_value(event.employee_id),
             event.name,
             event.stamped.strftime("%d/%m/%Y %H:%M"),
             event.estado or "",
@@ -138,35 +158,47 @@ def _write_eventos_sheet(sheet: Worksheet, report: AttendanceReport) -> None:
         for col, value in enumerate(values, start=1):
             cell = sheet.cell(row, col, value)
             cell.font = BODY_FONT
+            cell.border = THIN
+            cell.alignment = Alignment(horizontal="left", vertical="center")
+        row += 1
 
-    for index in range(1, 6):
-        sheet.column_dimensions[get_column_letter(index)].width = 22
+    data_rows = max(0, row - header_row - 1)
+    _write_sheet_footer(sheet, generated_at, data_rows, col_count, start_row=row + 1)
+    _apply_page_setup(sheet, generated_at, title_rows=f"1:{header_row}")
+    for index, width in enumerate([19.1, 33.5, 22.2, 22.9, 23.3], start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
+    sheet.row_dimensions[1].height = 28
 
 
-def _write_sesiones_sheet(sheet: Worksheet, report: AttendanceReport) -> None:
-    _write_plain_header(
-        sheet,
-        [
-            "ID",
-            "Nombre",
-            "Inicio",
-            "Fin",
-            "Horas total",
-            "Horas 50%",
-            "Horas 25%",
-            "Horas 100%",
-            "Turno noche",
-        ],
-    )
+def _write_sesiones_sheet(sheet: Worksheet, report: AttendanceReport, generated_at: datetime) -> None:
+    headers = [
+        "ID",
+        "Nombre",
+        "Inicio",
+        "Fin",
+        "Horas total",
+        "Horas 50%",
+        "Horas 25%",
+        "Horas 100%",
+        "Turno noche",
+    ]
+    col_count = len(headers)
+    header_row = _write_report_title(sheet, "Reporte de Sesiones", col_count)
 
-    row = 2
+    for col, header in enumerate(headers, start=1):
+        cell = sheet.cell(header_row, col, header)
+        cell.font = HEADER_FONT
+        cell.border = HEADER_BORDER
+        cell.alignment = Alignment(horizontal="left", vertical="center")
+
+    row = header_row + 1
     for employee in report.employees:
         for day in employee.days:
             if not day.clock_in or not day.clock_out:
                 continue
             overnight = bool(day.clock_out.date() > day.clock_in.date()) or day.extra_25 > 0
             values = [
-                str(employee.employee_id) if employee.employee_id not in (None, "") else "",
+                _id_value(employee.employee_id),
                 employee.name,
                 day.clock_in.strftime("%d/%m/%Y %H:%M"),
                 day.clock_out.strftime("%d/%m/%Y %H:%M"),
@@ -179,28 +211,43 @@ def _write_sesiones_sheet(sheet: Worksheet, report: AttendanceReport) -> None:
             for col, value in enumerate(values, start=1):
                 cell = sheet.cell(row, col, value)
                 cell.font = BODY_FONT
+                cell.border = THIN
+                cell.alignment = Alignment(horizontal="left", vertical="center")
             row += 1
 
+    data_rows = max(0, row - header_row - 1)
+    _write_sheet_footer(sheet, generated_at, data_rows, col_count, start_row=row + 1)
+    _apply_page_setup(sheet, generated_at, title_rows=f"1:{header_row}")
+    for index, width in enumerate([10, 28, 18, 18, 12, 12, 12, 12, 12], start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
+    sheet.row_dimensions[1].height = 28
 
-def _write_resumen_sheet(sheet: Worksheet, report: AttendanceReport) -> None:
-    _write_plain_header(
-        sheet,
-        [
-            "ID",
-            "Nombre",
-            "Sesiones",
-            "Horas total",
-            "Horas 50%",
-            "Horas 25%",
-            "Horas 100%",
-        ],
-    )
+
+def _write_resumen_sheet(sheet: Worksheet, report: AttendanceReport, generated_at: datetime) -> None:
+    headers = [
+        "ID",
+        "Nombre",
+        "Sesiones",
+        "Horas total",
+        "Horas 50%",
+        "Horas 25%",
+        "Horas 100%",
+    ]
+    col_count = len(headers)
+    header_row = _write_report_title(sheet, "Resumen recargos", col_count)
+
+    for col, header in enumerate(headers, start=1):
+        cell = sheet.cell(header_row, col, header)
+        cell.font = HEADER_FONT
+        cell.border = HEADER_BORDER
+        cell.alignment = Alignment(horizontal="left", vertical="center")
 
     employees = sorted(report.employees, key=lambda emp: emp.name.lower())
-    for row, employee in enumerate(employees, start=2):
+    row = header_row + 1
+    for employee in employees:
         sessions = sum(1 for day in employee.days if day.clock_in and day.clock_out)
         values = [
-            str(employee.employee_id) if employee.employee_id not in (None, "") else "",
+            _id_value(employee.employee_id),
             employee.name,
             sessions,
             employee.regular_hours + employee.extra_50 + employee.extra_25 + employee.extra_100,
@@ -211,6 +258,69 @@ def _write_resumen_sheet(sheet: Worksheet, report: AttendanceReport) -> None:
         for col, value in enumerate(values, start=1):
             cell = sheet.cell(row, col, value)
             cell.font = BODY_FONT
+            cell.border = THIN
+            cell.alignment = Alignment(horizontal="left", vertical="center")
+        row += 1
+
+    data_rows = max(0, row - header_row - 1)
+    _write_sheet_footer(sheet, generated_at, data_rows, col_count, start_row=row + 1)
+    _apply_page_setup(sheet, generated_at, title_rows=f"1:{header_row}")
+    for index, width in enumerate([10, 28, 12, 12, 12, 12, 12], start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
+    sheet.row_dimensions[1].height = 28
+
+
+def _write_report_title(sheet: Worksheet, title: str, col_count: int) -> int:
+    """Título centrado + línea gruesa (como el PDF). Devuelve la fila de encabezados."""
+    sheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=col_count)
+    title_cell = sheet.cell(1, 1, title)
+    title_cell.font = TITLE_FONT
+    title_cell.alignment = Alignment(horizontal="center", vertical="center")
+    for col in range(1, col_count + 1):
+        sheet.cell(1, col).border = TITLE_BORDER
+    return 2
+
+
+def _write_sheet_footer(
+    sheet: Worksheet,
+    generated_at: datetime,
+    data_rows: int,
+    col_count: int,
+    *,
+    start_row: int,
+) -> None:
+    pages = max(1, math.ceil(data_rows / ROWS_PER_PAGE)) if data_rows else 1
+    stamp = generated_at.strftime("%d/%m/%Y %H:%M")
+    left = sheet.cell(start_row, 1, f"Fecha / Hora:{stamp}")
+    left.font = FOOTER_FONT
+    left.alignment = Alignment(horizontal="left")
+    right = sheet.cell(start_row, col_count, f"Página: 1 / {pages}")
+    right.font = Font(name=FONT_NAME, size=8, bold=True)
+    right.alignment = Alignment(horizontal="right")
+
+
+def _apply_page_setup(sheet: Worksheet, generated_at: datetime, *, title_rows: str) -> None:
+    stamp = generated_at.strftime("%d/%m/%Y %H:%M")
+    sheet.oddFooter.left.text = f"Fecha / Hora:{stamp}"
+    sheet.oddFooter.right.text = "Página: &P / &N"
+    sheet.evenFooter.left.text = f"Fecha / Hora:{stamp}"
+    sheet.evenFooter.right.text = "Página: &P / &N"
+    sheet.print_title_rows = title_rows
+    sheet.page_margins = PageMargins(left=0.5, right=0.5, top=0.6, bottom=0.7, header=0.2, footer=0.3)
+    sheet.page_setup.orientation = "portrait"
+    sheet.page_setup.fitToPage = True
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
+    sheet.sheet_view.showGridLines = False
+
+
+def _id_value(value) -> int | str:
+    if value in (None, ""):
+        return ""
+    text = str(value).strip()
+    if text.isdigit():
+        return int(text)
+    return text
 
 
 def _write_reconcile_sheet(
@@ -219,7 +329,7 @@ def _write_reconcile_sheet(
     reconcile: list[EmployeeReconcile],
 ) -> None:
     sheet["A1"] = "Cruce de horas extra: roles de pago vs asistencia"
-    sheet["A1"].font = TITLE_FONT
+    sheet["A1"].font = CRUCE_TITLE_FONT
     sheet["A2"] = (
         "La asistencia copia las horas extra del rol ya ajustado al 50%, 25% y 100%. "
         "Tolerancia: 0,25 h."
@@ -245,8 +355,8 @@ def _write_reconcile_sheet(
     for col, header in enumerate(headers, start=1):
         cell = sheet.cell(4, col, header)
         cell.fill = HEADER_FILL
-        cell.font = Font(name="Calibri", bold=True, size=10)
-        cell.border = THIN
+        cell.font = Font(name=FONT_NAME, bold=True, size=10)
+        cell.border = CRUCE_THIN
         cell.alignment = Alignment(wrap_text=True, horizontal="center")
 
     if not reconcile:
@@ -271,7 +381,7 @@ def _write_reconcile_sheet(
             for col, value in enumerate(values, start=1):
                 cell = sheet.cell(excel_row, col, value)
                 cell.font = BODY_FONT
-                cell.border = THIN
+                cell.border = CRUCE_THIN
                 cell.fill = fill
 
     sheet.row_dimensions[4].height = 30

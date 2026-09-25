@@ -201,8 +201,9 @@ def test_attendance_rewritten_to_adjusted_rol_hours():
     assert workbook.sheetnames[0] == "Eventos"
     assert "Sesiones" in workbook.sheetnames
     assert "Resumen recargos" in workbook.sheetnames
-    assert workbook["Eventos"]["A1"].value == "ID"
-    assert workbook["Eventos"]["C1"].value == "Fecha / Hora"
+    assert workbook["Eventos"]["A1"].value == "Reporte de Eventos"
+    assert workbook["Eventos"]["A2"].value == "ID"
+    assert workbook["Eventos"]["C2"].value == "Fecha / Hora"
     assert attendance_export_name("ASISTENCIA AGOSTO 2026.pdf") == "ASISTENCIA AGOSTO 2026 MODIFICADO.xlsx"
 
 
@@ -238,25 +239,37 @@ def test_sample_pdf_roundtrip_and_excel_format():
     workbook = load_workbook(BytesIO(build_attendance_workbook(report, cruce)))
     assert workbook.sheetnames[:3] == ["Eventos", "Sesiones", "Resumen recargos"]
     sheet = workbook["Eventos"]
-    assert sheet["A1"].value == "ID"
-    assert sheet["B1"].value == "Nombre"
-    assert sheet["C1"].value == "Fecha / Hora"
-    assert sheet["D1"].value == "Estado"
-    assert sheet["E1"].value == "Tipo de Registro"
-    assert sheet["A2"].value is not None or sheet["B2"].value is not None
-    assert sheet["C2"].value is not None
+    assert sheet["A1"].value == "Reporte de Eventos"
+    assert sheet["A1"].font.name == "Tahoma"
+    assert sheet["A1"].font.bold is True
+    assert sheet["A2"].value == "ID"
+    assert sheet["B2"].value == "Nombre"
+    assert sheet["C2"].value == "Fecha / Hora"
+    assert sheet["D2"].value == "Estado"
+    assert sheet["E2"].value == "Tipo de Registro"
+    assert sheet["A2"].font.name == "Tahoma"
+    assert sheet["A2"].border.top.style == "medium"
+    assert sheet["A3"].border.left.style == "thin"
+    assert sheet["A3"].value is not None or sheet["B3"].value is not None
+    assert sheet["C3"].value is not None
+    # Pie de página visible al final (Fecha / Hora + Página).
+    footer_vals = [str(sheet.cell(sheet.max_row, c).value or "") for c in range(1, 6)]
+    assert any(v.startswith("Fecha / Hora:") for v in footer_vals)
+    assert any(v.startswith("Página:") for v in footer_vals)
     # Sin notas “MODIFICADO” / explicaciones: igual al Excel del reloj.
     for row in sheet.iter_rows(min_row=1, max_row=min(sheet.max_row, 50), max_col=1):
         value = str(row[0].value or "")
         assert "MODIFICADO" not in value.upper()
         assert "ajustad" not in value.lower()
     sesiones = workbook["Sesiones"]
-    assert sesiones["A1"].value == "ID"
-    assert sesiones["F1"].value == "Horas 50%"
+    assert sesiones["A1"].value == "Reporte de Sesiones"
+    assert sesiones["A2"].value == "ID"
+    assert sesiones["F2"].value == "Horas 50%"
     resumen = workbook["Resumen recargos"]
-    assert resumen["E1"].value == "Horas 50%"
-    assert resumen["F1"].value == "Horas 25%"
-    assert resumen["G1"].value == "Horas 100%"
+    assert resumen["A1"].value == "Resumen recargos"
+    assert resumen["E2"].value == "Horas 50%"
+    assert resumen["F2"].value == "Horas 25%"
+    assert resumen["G2"].value == "Horas 100%"
     for row in resumen.iter_rows(min_row=1, max_row=resumen.max_row, max_col=1):
         value = str(row[0].value or "")
         assert "ajustad" not in value.lower()
@@ -321,15 +334,17 @@ def test_api_roles_then_modified_asistencia_excel():
     assert "ASISTENCIA AGOSTO 2026 MODIFICADO.xlsx" in excel.headers["content-disposition"]
     book = load_workbook(BytesIO(excel.content))
     assert book.sheetnames[:3] == ["Eventos", "Sesiones", "Resumen recargos"]
-    assert book["Eventos"]["A1"].value == "ID"
-    assert book["Eventos"]["C1"].value == "Fecha / Hora"
-    assert book["Sesiones"]["F1"].value == "Horas 50%"
+    assert book["Eventos"]["A1"].value == "Reporte de Eventos"
+    assert book["Eventos"]["A2"].value == "ID"
+    assert book["Eventos"]["C2"].value == "Fecha / Hora"
+    assert book["Sesiones"]["F2"].value == "Horas 50%"
 
     one = client.get(f"/api/asistencia/{payload['attendanceId']}/0.xlsx")
     assert one.status_code == 200
     one_book = load_workbook(BytesIO(one.content))
-    assert one_book["Eventos"]["A1"].value == "ID"
-    assert one_book["Resumen recargos"]["B1"].value == "Nombre"
+    assert one_book["Eventos"]["A1"].value == "Reporte de Eventos"
+    assert one_book["Eventos"]["A2"].value == "ID"
+    assert one_book["Resumen recargos"]["B2"].value == "Nombre"
     zip_response = client.get(f"/api/asistencia/{payload['attendanceId']}/operarios.zip")
     assert zip_response.status_code == 200
     with ZipFile(BytesIO(zip_response.content)) as archive:

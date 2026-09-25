@@ -117,6 +117,7 @@ def styles():
             parent=base["Normal"],
             fontName="Helvetica",
             fontSize=8.5,
+            textColor=colors.HexColor("#1A202C"),
             leading=11,
         ),
         "cell_b": ParagraphStyle(
@@ -124,9 +125,34 @@ def styles():
             parent=base["Normal"],
             fontName="Helvetica-Bold",
             fontSize=8.5,
+            textColor=colors.HexColor("#1A202C"),
             leading=11,
         ),
+        "th": ParagraphStyle(
+            "TH",
+            parent=base["Normal"],
+            fontName="Helvetica-Bold",
+            fontSize=9,
+            textColor=colors.white,
+            alignment=TA_CENTER,
+            leading=12,
+        ),
+        "caption": ParagraphStyle(
+            "Cap",
+            parent=base["Normal"],
+            fontName="Helvetica-Bold",
+            fontSize=10,
+            textColor=NAVY,
+            spaceBefore=6,
+            spaceAfter=4,
+            leading=13,
+        ),
     }
+
+
+def th_cells(s, *labels):
+    """Encabezados de tabla en blanco sobre fondo navy (legibles)."""
+    return [Paragraph(label, s["th"]) for label in labels]
 
 
 def table(data, col_widths):
@@ -138,15 +164,19 @@ def table(data, col_widths):
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                 ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-                ("BACKGROUND", (0, 1), (-1, -1), LIGHT),
+                ("BACKGROUND", (0, 1), (-1, -1), colors.white),
                 ("TEXTCOLOR", (0, 1), (-1, -1), colors.HexColor("#1A202C")),
                 ("ALIGN", (0, 0), (-1, 0), "CENTER"),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("GRID", (0, 0), (-1, -1), 0.4, LINE),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                ("TOPPADDING", (0, 0), (-1, -1), 5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("BOX", (0, 0), (-1, -1), 1.0, NAVY),
+                ("LINEBELOW", (0, 0), (-1, 0), 1.2, TEAL),
+                ("INNERGRID", (0, 0), (-1, -1), 0.4, LINE),
+                ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+                ("TOPPADDING", (0, 0), (-1, 0), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 7),
+                ("TOPPADDING", (0, 1), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 1), (-1, -1), 5),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT]),
             ]
         )
@@ -193,11 +223,7 @@ def build():
     story.append(
         table(
             [
-                [
-                    Paragraph("<b>Caso</b>", s["cell_b"]),
-                    Paragraph("<b>Cuándo</b>", s["cell_b"]),
-                    Paragraph("<b>Qué pasa en el rol</b>", s["cell_b"]),
-                ],
+                th_cells(s, "Caso", "Cuándo", "Qué pasa en el rol"),
                 [
                     Paragraph("<b>1 · $350</b>", s["cell_b"]),
                     Paragraph(
@@ -292,15 +318,11 @@ def build():
             s["body"],
         )
     )
-    story.append(Paragraph("<b>Original (resumen)</b>", s["body"]))
+    story.append(Paragraph("Original (resumen)", s["caption"]))
     story.append(
         table(
             [
-                [
-                    Paragraph("<b>Concepto</b>", s["cell_b"]),
-                    Paragraph("<b>Horas</b>", s["cell_b"]),
-                    Paragraph("<b>Valor</b>", s["cell_b"]),
-                ],
+                th_cells(s, "Concepto", "Horas", "Valor"),
                 [Paragraph("SUELDO", s["cell"]), Paragraph("—", s["cell"]), Paragraph("$492,02", s["cell"])],
                 [
                     Paragraph("HORAS EXTRA (sin %, = 25%)", s["cell"]),
@@ -342,15 +364,11 @@ def build():
             s["formula"],
         )
     )
-    story.append(Paragraph("<b>Ajustado</b>", s["body"]))
+    story.append(Paragraph("Ajustado", s["caption"]))
     story.append(
         table(
             [
-                [
-                    Paragraph("<b>Concepto</b>", s["cell_b"]),
-                    Paragraph("<b>Horas</b>", s["cell_b"]),
-                    Paragraph("<b>Valor</b>", s["cell_b"]),
-                ],
+                th_cells(s, "Concepto", "Horas", "Valor"),
                 [Paragraph("SUELDO", s["cell"]), Paragraph("—", s["cell"]), Paragraph("$492,02", s["cell"])],
                 [
                     Paragraph("HORAS EXTRA 50%", s["cell"]),
@@ -388,15 +406,11 @@ def build():
             s["body"],
         )
     )
-    story.append(Paragraph("<b>Original (resumen)</b>", s["body"]))
+    story.append(Paragraph("Original (resumen)", s["caption"]))
     story.append(
         table(
             [
-                [
-                    Paragraph("<b>Concepto</b>", s["cell_b"]),
-                    Paragraph("<b>Horas</b>", s["cell_b"]),
-                    Paragraph("<b>Valor</b>", s["cell_b"]),
-                ],
+                th_cells(s, "Concepto", "Horas", "Valor"),
                 [Paragraph("SUELDO", s["cell"]), Paragraph("—", s["cell"]), Paragraph("$500,00", s["cell"])],
                 [
                     Paragraph("HORAS EXTRA (sin %)", s["cell"]),
@@ -431,46 +445,47 @@ def build():
     )
     story.append(
         Paragraph(
-            "Queda = Total − 250 − Sueldo = 866,67 − 250 − 500 = <b>$116,67</b> "
-            "(a fondos/extras; luego extras solo al 50%)",
+            "Queda para extras = Total − Bono − Sueldo<br/>"
+            "                 = 866,67 − 250 − 500 = <b>$116,67</b>",
             s["formula"],
         )
     )
     story.append(
         Paragraph(
-            "Tarifa 50% = 500 ÷ 240 × 1,50 ≈ $3,125/h<br/>"
-            "Horas 50%  = monto extras al 50% ÷ 3,125",
+            "Tarifa 50% = 500 ÷ 240 × 1,50 = $3,125/h<br/>"
+            "Horas 50%  = 116,67 ÷ 3,125 = <b>37,33 h</b>",
             s["formula"],
         )
     )
-    story.append(Paragraph("<b>Ajustado (idea)</b>", s["body"]))
+    story.append(Paragraph("Ajustado", s["caption"]))
     story.append(
         table(
             [
+                th_cells(s, "Concepto", "Horas", "Valor"),
+                [Paragraph("SUELDO", s["cell"]), Paragraph("—", s["cell"]), Paragraph("$500,00", s["cell"])],
                 [
-                    Paragraph("<b>Concepto</b>", s["cell_b"]),
-                    Paragraph("<b>Valor</b>", s["cell_b"]),
-                ],
-                [Paragraph("SUELDO", s["cell"]), Paragraph("$500,00 (fijo)", s["cell"])],
-                [
-                    Paragraph("HORAS EXTRA 50% (recalculadas)", s["cell"]),
-                    Paragraph("según monto que quede al 50%", s["cell"]),
+                    Paragraph("HORAS EXTRA 50%", s["cell"]),
+                    Paragraph("<b>37,33</b>", s["cell_b"]),
+                    Paragraph("<b>$116,67</b>", s["cell_b"]),
                 ],
                 [
                     Paragraph("BONIFICACIONES", s["cell"]),
+                    Paragraph("—", s["cell"]),
                     Paragraph("<b>$250,00</b>", s["cell_b"]),
                 ],
                 [
                     Paragraph("<b>Total Ingresos</b>", s["cell_b"]),
+                    Paragraph("", s["cell"]),
                     Paragraph("<b>$866,67</b> (igual)", s["cell_b"]),
                 ],
             ],
-            [10 * cm, 6 * cm],
+            [8 * cm, 3.5 * cm, 4.5 * cm],
         )
     )
     story.append(
         Paragraph(
-            "Líneas en $0 (100%, HORAS EXTRA sin valor, etc.) se quitan del Excel ajustado.",
+            "HORAS EXTRA sin % y el 100% quedan en $0 y se quitan del Excel ajustado. "
+            "La asistencia se arma para coincidir con esas <b>37,33 h</b> al 50%.",
             s["note"],
         )
     )
@@ -485,14 +500,11 @@ def build():
             s["body"],
         )
     )
-    story.append(Paragraph("<b>Original = Ajustado</b>", s["body"]))
+    story.append(Paragraph("Original = Ajustado", s["caption"]))
     story.append(
         table(
             [
-                [
-                    Paragraph("<b>Concepto</b>", s["cell_b"]),
-                    Paragraph("<b>Valor</b>", s["cell_b"]),
-                ],
+                th_cells(s, "Concepto", "Valor"),
                 [Paragraph("SUELDO", s["cell"]), Paragraph("$480,00", s["cell"])],
                 [
                     Paragraph("<b>Total Ingresos</b>", s["cell_b"]),
@@ -530,15 +542,11 @@ def build():
             s["body"],
         )
     )
-    story.append(Paragraph("<b>Original</b>", s["body"]))
+    story.append(Paragraph("Original", s["caption"]))
     story.append(
         table(
             [
-                [
-                    Paragraph("<b>Concepto</b>", s["cell_b"]),
-                    Paragraph("<b>Horas</b>", s["cell_b"]),
-                    Paragraph("<b>Valor</b>", s["cell_b"]),
-                ],
+                th_cells(s, "Concepto", "Horas", "Valor"),
                 [Paragraph("SUELDO", s["cell"]), Paragraph("—", s["cell"]), Paragraph("$482,00", s["cell"])],
                 [
                     Paragraph("HORAS EXTRA 50%", s["cell"]),
@@ -569,15 +577,11 @@ def build():
     story.append(Paragraph("Monto extras = 50,52 + 70,69 = $121,21", s["formula"]))
     story.append(Paragraph("Tarifa 50%   = 482 ÷ 240 × 1,50 = $3,0125/h", s["formula"]))
     story.append(Paragraph("Horas 50%    = 121,21 ÷ 3,0125 ≈ 40,24 h", s["formula"]))
-    story.append(Paragraph("<b>Ajustado</b>", s["body"]))
+    story.append(Paragraph("Ajustado", s["caption"]))
     story.append(
         table(
             [
-                [
-                    Paragraph("<b>Concepto</b>", s["cell_b"]),
-                    Paragraph("<b>Horas</b>", s["cell_b"]),
-                    Paragraph("<b>Valor</b>", s["cell_b"]),
-                ],
+                th_cells(s, "Concepto", "Horas", "Valor"),
                 [Paragraph("SUELDO", s["cell"]), Paragraph("—", s["cell"]), Paragraph("$482,00", s["cell"])],
                 [
                     Paragraph("HORAS EXTRA 50%", s["cell"]),

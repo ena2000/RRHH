@@ -10,41 +10,41 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
-from rrhh.asistencia import AttendanceEmployee, AttendanceReport, EmployeeReconcile
+from rrhh.asistencia import AttendanceEmployee, AttendanceEvent, AttendanceReport, EmployeeReconcile
 from rrhh.export_zip import unique_name
 from rrhh.nombres import names_match
 
-NUMBER_FORMAT = "0.00"
+# Mismo estilo que ASISTENCIA AGOSTO 2026.xlsx (export del reloj).
+HEADER_FONT = Font(bold=True)
+BODY_FONT = Font(name="Calibri", size=11)
+TITLE_FONT = Font(name="Calibri", bold=True, size=12)
 THIN = Border(
-    left=Side(style="thin", color="C5D5C5"),
-    right=Side(style="thin", color="C5D5C5"),
-    top=Side(style="thin", color="C5D5C5"),
-    bottom=Side(style="thin", color="C5D5C5"),
+    left=Side(style="thin", color="B0B0B0"),
+    right=Side(style="thin", color="B0B0B0"),
+    top=Side(style="thin", color="B0B0B0"),
+    bottom=Side(style="thin", color="B0B0B0"),
 )
-HEADER_FILL = PatternFill("solid", fgColor="1B4D3E")
-HEADER_FONT = Font(name="Arial", bold=True, color="FFFFFF", size=10)
-TITLE_FONT = Font(name="Arial", bold=True, size=14, color="1B4D3E")
-SUB_FONT = Font(name="Arial", bold=True, size=11, color="1B4D3E")
-BODY_FONT = Font(name="Arial", size=10)
-BOLD_FONT = Font(name="Arial", size=10, bold=True)
+HEADER_FILL = PatternFill("solid", fgColor="D9E2F3")
 OK_FILL = PatternFill("solid", fgColor="E7F4EC")
-WARN_FILL = PatternFill("solid", fgColor="FFF4D6")
 BAD_FILL = PatternFill("solid", fgColor="FDE8E6")
-NIGHT_FILL = PatternFill("solid", fgColor="E8EEF7")
-WEEKEND_FILL = PatternFill("solid", fgColor="FFF4D6")
 
 
 def build_attendance_workbook(report: AttendanceReport, reconcile: list[EmployeeReconcile] | None = None) -> bytes:
     workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "Asistencia"
-    _write_attendance_sheet(sheet, report)
 
-    summary = workbook.create_sheet("Horas extra")
-    _write_summary_sheet(summary, report)
+    eventos = workbook.active
+    eventos.title = "Eventos"
+    _write_eventos_sheet(eventos, report)
 
-    cruce = workbook.create_sheet("Cruce con roles")
-    _write_reconcile_sheet(cruce, report, reconcile or [])
+    sesiones = workbook.create_sheet("Sesiones")
+    _write_sesiones_sheet(sesiones, report)
+
+    resumen = workbook.create_sheet("Resumen recargos")
+    _write_resumen_sheet(resumen, report)
+
+    if reconcile:
+        cruce = workbook.create_sheet("Cruce con roles")
+        _write_reconcile_sheet(cruce, report, reconcile)
 
     output = io.BytesIO()
     workbook.save(output)
@@ -56,6 +56,11 @@ def build_one_employee_workbook(
     employee: AttendanceEmployee,
     reconcile: list[EmployeeReconcile] | None = None,
 ) -> bytes:
+    events = [
+        event
+        for event in (report.events or [])
+        if names_match(event.name, employee.name)
+    ]
     mini = AttendanceReport(
         file_name=report.file_name,
         title=f"{report.title or 'ASISTENCIA'} — {employee.name}",
@@ -67,6 +72,7 @@ def build_one_employee_workbook(
         employees=[employee],
         warnings=report.warnings,
         modified=report.modified,
+        events=events,
     )
     rows = [
         row
@@ -111,182 +117,100 @@ def attendance_export_name(file_name: str, modified: bool = True) -> str:
     return f"{stem}.xlsx"
 
 
-def _write_attendance_sheet(sheet: Worksheet, report: AttendanceReport) -> None:
-    headers = [
-        "Fecha",
-        "Día",
-        "Entrada",
-        "Salida",
-        "Horas",
-        "Regular",
-        "Extra 50%",
-        "Extra 25%",
-        "Extra 100%",
-        "Observación",
-    ]
-    sheet["A1"] = report.company or "TERMOEK TERMOENCOGIBLES Y EMPAQUES S.A."
-    sheet["A1"].font = TITLE_FONT
-    sheet.merge_cells("A1:J1")
-    sheet["A2"] = (
-        f"{report.title or 'REPORTE DE ASISTENCIA'}"
-        + (" — MODIFICADO" if report.modified else "")
-    )
-    sheet["A2"].font = SUB_FONT
-    sheet.merge_cells("A2:J2")
-    sheet["A3"] = f"Periodo: {report.period_label}"
-    sheet["A3"].font = BODY_FONT
-    sheet["F3"] = (
-        "Extras iguales al rol ajustado (25%, 50% o 100%). "
-        "50% después de las 17:00 · 25% noche · 100% fin de semana o feriado"
-        if report.modified
-        else "50% = después de las 17:00  ·  25% = se queda de noche  ·  100% = fin de semana o feriado"
-    )
-    sheet["F3"].font = Font(name="Arial", size=9, italic=True, color="5C6F64")
-    sheet.merge_cells("F3:J3")
-
-    row = 5
-    for employee in report.employees:
-        sheet.cell(row, 1, f"Empleado: {employee.name}").font = SUB_FONT
-        sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=5)
-        meta = []
-        if employee.employee_id:
-            meta.append(f"Cédula: {employee.employee_id}")
-        if employee.department:
-            meta.append(f"Departamento: {employee.department}")
-        if meta:
-            sheet.cell(row, 6, "   ".join(meta)).font = BODY_FONT
-        row += 1
-
-        for col, header in enumerate(headers, start=1):
-            cell = sheet.cell(row, col, header)
-            cell.fill = HEADER_FILL
-            cell.font = HEADER_FONT
-            cell.alignment = Alignment(horizontal="center")
-            cell.border = THIN
-        row += 1
-
-        if not employee.days:
-            sheet.cell(row, 1, "Sin marcas de asistencia").font = BODY_FONT
-            row += 2
-            continue
-
-        for day in employee.days:
-            values = [
-                day.day.strftime("%d/%m/%Y"),
-                day.weekday,
-                day.clock_in.strftime("%H:%M") if day.clock_in else "",
-                _format_out(day),
-                day.worked_hours,
-                day.regular_hours,
-                day.extra_50,
-                day.extra_25,
-                day.extra_100,
-                day.note,
-            ]
-            fill = None
-            if day.extra_100:
-                fill = WEEKEND_FILL
-            elif day.extra_25:
-                fill = NIGHT_FILL
-            for col, value in enumerate(values, start=1):
-                cell = sheet.cell(row, col, value)
-                cell.font = BODY_FONT
-                cell.border = THIN
-                if fill:
-                    cell.fill = fill
-                if col >= 5 and col <= 9:
-                    cell.number_format = NUMBER_FORMAT
-                    cell.alignment = Alignment(horizontal="right")
-            row += 1
-
-        totals = [
-            "TOTAL",
-            "",
-            "",
-            "",
-            employee.regular_hours + employee.extra_50 + employee.extra_25 + employee.extra_100,
-            employee.regular_hours,
-            employee.extra_50,
-            employee.extra_25,
-            employee.extra_100,
-            "",
-        ]
-        for col, value in enumerate(totals, start=1):
-            cell = sheet.cell(row, col, value)
-            cell.font = BOLD_FONT
-            cell.border = THIN
-            if col >= 5 and col <= 9:
-                cell.number_format = NUMBER_FORMAT
-        row += 2
-
-    widths = [14, 12, 10, 12, 10, 10, 12, 12, 12, 42]
-    for index, width in enumerate(widths, start=1):
-        sheet.column_dimensions[get_column_letter(index)].width = width
-    sheet.freeze_panes = "A5"
-    sheet.page_setup.orientation = "landscape"
-    sheet.page_setup.fitToPage = True
-    sheet.page_setup.fitToWidth = 1
-    sheet.page_setup.fitToHeight = 0
-    sheet.oddHeader.left.text = report.company
-    sheet.oddFooter.center.text = "Página &P de &N"
-
-
-def _write_summary_sheet(sheet: Worksheet, report: AttendanceReport) -> None:
-    sheet["A1"] = "Horas extra iguales al rol (25% / 50% / 100%)"
-    sheet["A1"].font = TITLE_FONT
-    sheet["A2"] = (
-        "Las columnas 50%, 25% y 100% son las mismas horas del rol. "
-        "Si el rol tiene 60 h extra, aquí se ven 60 h. Reloj = marcas del PDF."
-    )
-    sheet["A2"].font = BODY_FONT
-    headers = [
-        "Empleado",
-        "50% reloj",
-        "50% rol",
-        "25% reloj",
-        "25% rol",
-        "100% reloj",
-        "100% rol",
-        "Total extra rol",
-        "Días con extra",
-    ]
+def _write_plain_header(sheet: Worksheet, headers: list[str]) -> None:
     for col, header in enumerate(headers, start=1):
-        cell = sheet.cell(4, col, header)
-        cell.fill = HEADER_FILL
+        cell = sheet.cell(1, col, header)
         cell.font = HEADER_FONT
-        cell.border = THIN
 
-    row = 5
-    for employee in report.employees:
-        extra_total = employee.extra_50 + employee.extra_25 + employee.extra_100
-        days_with_extra = sum(1 for day in employee.days if day.extra_50 or day.extra_25 or day.extra_100)
+
+def _write_eventos_sheet(sheet: Worksheet, report: AttendanceReport) -> None:
+    _write_plain_header(sheet, ["ID", "Nombre", "Fecha / Hora", "Estado", "Tipo de Registro"])
+
+    events = report.events or _fallback_events(report.employees)
+    for row, event in enumerate(events, start=2):
         values = [
-            employee.name,
-            employee.clock_extra_50 if employee.clock_extra_50 is not None else employee.extra_50,
-            employee.extra_50,
-            employee.clock_extra_25 if employee.clock_extra_25 is not None else employee.extra_25,
-            employee.extra_25,
-            employee.clock_extra_100 if employee.clock_extra_100 is not None else employee.extra_100,
-            employee.extra_100,
-            extra_total,
-            days_with_extra,
+            str(event.employee_id) if event.employee_id not in (None, "") else "",
+            event.name,
+            event.stamped.strftime("%d/%m/%Y %H:%M"),
+            event.estado or "",
+            event.tipo or "Normal",
         ]
         for col, value in enumerate(values, start=1):
             cell = sheet.cell(row, col, value)
             cell.font = BODY_FONT
-            cell.border = THIN
-            if col > 1:
-                cell.number_format = NUMBER_FORMAT if col < 9 else "0"
-        if extra_total:
-            for col in range(1, 10):
-                sheet.cell(row, col).fill = WARN_FILL
-        row += 1
 
-    if row == 5:
-        sheet.cell(row, 1, "No hay operarios en este PDF.").font = BODY_FONT
+    for index in range(1, 6):
+        sheet.column_dimensions[get_column_letter(index)].width = 22
 
-    for index, width in enumerate([42, 12, 12, 12, 12, 12, 12, 14, 16], start=1):
-        sheet.column_dimensions[get_column_letter(index)].width = width
+
+def _write_sesiones_sheet(sheet: Worksheet, report: AttendanceReport) -> None:
+    _write_plain_header(
+        sheet,
+        [
+            "ID",
+            "Nombre",
+            "Inicio",
+            "Fin",
+            "Horas total",
+            "Horas 50%",
+            "Horas 25%",
+            "Horas 100%",
+            "Turno noche",
+        ],
+    )
+
+    row = 2
+    for employee in report.employees:
+        for day in employee.days:
+            if not day.clock_in or not day.clock_out:
+                continue
+            overnight = bool(day.clock_out.date() > day.clock_in.date()) or day.extra_25 > 0
+            values = [
+                str(employee.employee_id) if employee.employee_id not in (None, "") else "",
+                employee.name,
+                day.clock_in.strftime("%d/%m/%Y %H:%M"),
+                day.clock_out.strftime("%d/%m/%Y %H:%M"),
+                day.worked_hours,
+                day.extra_50,
+                day.extra_25,
+                day.extra_100,
+                "Sí" if overnight else "No",
+            ]
+            for col, value in enumerate(values, start=1):
+                cell = sheet.cell(row, col, value)
+                cell.font = BODY_FONT
+            row += 1
+
+
+def _write_resumen_sheet(sheet: Worksheet, report: AttendanceReport) -> None:
+    _write_plain_header(
+        sheet,
+        [
+            "ID",
+            "Nombre",
+            "Sesiones",
+            "Horas total",
+            "Horas 50%",
+            "Horas 25%",
+            "Horas 100%",
+        ],
+    )
+
+    employees = sorted(report.employees, key=lambda emp: emp.name.lower())
+    for row, employee in enumerate(employees, start=2):
+        sessions = sum(1 for day in employee.days if day.clock_in and day.clock_out)
+        values = [
+            str(employee.employee_id) if employee.employee_id not in (None, "") else "",
+            employee.name,
+            sessions,
+            employee.regular_hours + employee.extra_50 + employee.extra_25 + employee.extra_100,
+            employee.extra_50,
+            employee.extra_25,
+            employee.extra_100,
+        ]
+        for col, value in enumerate(values, start=1):
+            cell = sheet.cell(row, col, value)
+            cell.font = BODY_FONT
 
 
 def _write_reconcile_sheet(
@@ -321,7 +245,7 @@ def _write_reconcile_sheet(
     for col, header in enumerate(headers, start=1):
         cell = sheet.cell(4, col, header)
         cell.fill = HEADER_FILL
-        cell.font = HEADER_FONT
+        cell.font = Font(name="Calibri", bold=True, size=10)
         cell.border = THIN
         cell.alignment = Alignment(wrap_text=True, horizontal="center")
 
@@ -334,20 +258,21 @@ def _write_reconcile_sheet(
             values = [
                 row.employee_name,
                 row.attendance_name or "No aparece",
-                "Sí" if row.coincides else "No",
+                _coincide_label(row),
                 *_rate_triplet(rate_map.get(50)),
                 *_rate_triplet(rate_map.get(25)),
                 *_rate_triplet(rate_map.get(100)),
                 row.note,
             ]
-            fill = OK_FILL if row.coincides else BAD_FILL
+            if not row.has_payroll_overtime:
+                fill = PatternFill("solid", fgColor="F5F5F5")
+            else:
+                fill = OK_FILL if row.coincides else BAD_FILL
             for col, value in enumerate(values, start=1):
                 cell = sheet.cell(excel_row, col, value)
                 cell.font = BODY_FONT
                 cell.border = THIN
                 cell.fill = fill
-                if col >= 4 and col <= 12 and isinstance(value, (int, float)):
-                    cell.number_format = NUMBER_FORMAT
 
     sheet.row_dimensions[4].height = 30
     widths = [34, 28, 12, 11, 14, 11, 11, 14, 11, 11, 14, 11, 64]
@@ -361,10 +286,35 @@ def _rate_triplet(rate) -> tuple[float, float, float]:
     return rate.payroll_hours, rate.attendance_hours, rate.delta_hours
 
 
-def _format_out(day) -> str:
-    if not day.clock_out:
-        return ""
-    stamp = day.clock_out.strftime("%H:%M")
-    if day.clock_in and day.clock_out.date() > day.clock_in.date():
-        return f"{stamp} (+1)"
-    return stamp
+def _coincide_label(row: EmployeeReconcile) -> str:
+    if not row.has_payroll_overtime:
+        return "Sin rol"
+    return "Sí" if row.coincides else "No"
+
+
+def _fallback_events(employees: list[AttendanceEmployee]) -> list[AttendanceEvent]:
+    events: list[AttendanceEvent] = []
+    for employee in employees:
+        for day in employee.days:
+            if day.clock_in:
+                events.append(
+                    AttendanceEvent(
+                        employee_id=employee.employee_id,
+                        name=employee.name,
+                        stamped=day.clock_in,
+                        estado="Entrada",
+                        tipo="Normal",
+                    )
+                )
+            if day.clock_out:
+                events.append(
+                    AttendanceEvent(
+                        employee_id=employee.employee_id,
+                        name=employee.name,
+                        stamped=day.clock_out,
+                        estado="Salida",
+                        tipo="Normal",
+                    )
+                )
+    events.sort(key=lambda item: (item.name.lower(), item.stamped))
+    return events

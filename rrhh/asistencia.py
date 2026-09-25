@@ -16,6 +16,24 @@ HOUR_TOLERANCE = 0.25
 
 
 @dataclass
+class AttendanceEvent:
+    employee_id: str
+    name: str
+    stamped: datetime
+    estado: str = ""
+    tipo: str = "Normal"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "employeeId": self.employee_id,
+            "name": self.name,
+            "fechaHora": self.stamped.strftime("%d/%m/%Y %H:%M"),
+            "estado": self.estado,
+            "tipo": self.tipo,
+        }
+
+
+@dataclass
 class AttendanceDay:
     day: date
     weekday: str
@@ -158,6 +176,7 @@ class AttendanceReport:
     warnings: list[str] = field(default_factory=list)
     raw_text: str = ""
     modified: bool = False
+    events: list[AttendanceEvent] = field(default_factory=list)
 
     def to_preview(self, reconcile: list[EmployeeReconcile] | None = None) -> dict[str, Any]:
         matched = [row for row in (reconcile or []) if row.has_payroll_overtime]
@@ -362,12 +381,19 @@ def reconcile_with_roles(
                 employee_name=employee.name,
                 attendance_name=employee.name,
                 rates=[
-                    RateCompare(percent=percent, payroll_hours=0, attendance_hours=employee.hours_for(percent), payroll_amount=0, delta_hours=employee.hours_for(percent), coincides=False)
+                    RateCompare(
+                        percent=percent,
+                        payroll_hours=0,
+                        attendance_hours=employee.hours_for(percent),
+                        payroll_amount=0,
+                        delta_hours=employee.hours_for(percent),
+                        coincides=True,
+                    )
                     for percent in (50, 25, 100)
                     if employee.hours_for(percent)
                 ],
-                coincides=False,
-                note="Tiene extras en la asistencia, pero no hay un rol de este operario en el primer análisis.",
+                coincides=True,
+                note="Sin rol en este lote: no se ajusta; se deja la asistencia del reloj.",
                 has_payroll_overtime=False,
             )
         )

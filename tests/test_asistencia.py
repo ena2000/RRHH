@@ -38,6 +38,32 @@ def test_easter_2026_and_august_holiday():
     assert date(2026, 4, 3) in holidays
 
 
+def test_same_day_long_gap_pairs_as_one_session():
+    """Huecos > 5 h el mismo día (ej. 06:27 → 14:31) siguen siendo un turno."""
+    from rrhh.asistencia_pdf import _pair_shift_times
+
+    stamps = [
+        datetime(2026, 8, 14, 8, 53),
+        datetime(2026, 8, 14, 13, 23),
+        datetime(2026, 8, 14, 17, 30),
+        datetime(2026, 8, 15, 6, 27),
+        datetime(2026, 8, 15, 14, 31),
+        datetime(2026, 8, 16, 18, 54),
+        datetime(2026, 8, 17, 6, 38),
+        datetime(2026, 8, 26, 8, 25),
+        datetime(2026, 8, 26, 13, 27),
+        datetime(2026, 8, 26, 17, 7),
+    ]
+    pairs = _pair_shift_times(stamps)
+    by_start = {a.date(): (a, b) for a, b in pairs if b}
+    assert by_start[date(2026, 8, 15)][0] == datetime(2026, 8, 15, 6, 27)
+    assert by_start[date(2026, 8, 15)][1] == datetime(2026, 8, 15, 14, 31)
+    assert by_start[date(2026, 8, 26)][0] == datetime(2026, 8, 26, 8, 25)
+    assert by_start[date(2026, 8, 26)][1] == datetime(2026, 8, 26, 17, 7)
+    night = next(pair for pair in pairs if pair[0].date() == date(2026, 8, 16))
+    assert night[1] == datetime(2026, 8, 17, 6, 38)
+
+
 def test_weekday_after_five_is_50():
     hours = classify_shift(
         datetime(2026, 8, 3, 7, 0),
@@ -147,10 +173,14 @@ def test_attendance_rewritten_to_adjusted_rol_hours():
     malats = next(emp for emp in report.employees if "MALATS" in emp.name)
     moran = next(emp for emp in report.employees if "MORAN" in emp.name)
 
-    assert baque.extra_50 == 33.5
-    assert baque.extra_100 == 67.5
+    baque_rol = next(rol for rol in roles if "BAQUE" in rol.employee_name)
+    expected_50 = next(line for line in baque_rol.adjusted.adjusted_lines if line.percent == 50).hours
+    expected_100 = next(line for line in baque_rol.adjusted.adjusted_lines if line.percent == 100).hours
+    assert baque.extra_50 == expected_50
+    assert baque.extra_100 == expected_100
     assert baque.extra_25 == 0
-    assert round(baque.extra_50 + baque.extra_100, 2) == 101
+    assert round(baque.extra_50 + baque.extra_100, 2) == baque_rol.adjusted.meta.adjusted_hours
+    assert baque_rol.adjusted.meta.adjusted_hours < 101
     assert baque.adjusted_to_rol is True
 
     assert malats.extra_50 == 30.38
@@ -168,7 +198,11 @@ def test_attendance_rewritten_to_adjusted_rol_hours():
 
     report.modified = True
     workbook = load_workbook(BytesIO(build_attendance_workbook(report, cruce)))
-    assert "MODIFICADO" in str(workbook["Asistencia"]["A2"].value)
+    assert workbook.sheetnames[0] == "Eventos"
+    assert "Sesiones" in workbook.sheetnames
+    assert "Resumen recargos" in workbook.sheetnames
+    assert workbook["Eventos"]["A1"].value == "ID"
+    assert workbook["Eventos"]["C1"].value == "Fecha / Hora"
     assert attendance_export_name("ASISTENCIA AGOSTO 2026.pdf") == "ASISTENCIA AGOSTO 2026 MODIFICADO.xlsx"
 
 
@@ -194,17 +228,39 @@ def test_sample_pdf_roundtrip_and_excel_format():
     )
     apply_roles_to_attendance(report, roles)
     baque = next(emp for emp in report.employees if "BAQUE" in emp.name)
-    assert baque.extra_50 == 33.5
-    assert baque.extra_100 == 67.5
+    expected_50 = next(line for line in roles[0].adjusted.adjusted_lines if line.percent == 50).hours
+    expected_100 = next(line for line in roles[0].adjusted.adjusted_lines if line.percent == 100).hours
+    assert baque.extra_50 == expected_50
+    assert baque.extra_100 == expected_100
     cruce = reconcile_with_roles(report, roles)
     assert next(row for row in cruce if "BAQUE" in row.employee_name).coincides
 
     workbook = load_workbook(BytesIO(build_attendance_workbook(report, cruce)))
-    assert workbook.sheetnames == ["Asistencia", "Horas extra", "Cruce con roles"]
-    sheet = workbook["Asistencia"]
-    assert "TERMOEK" in str(sheet["A1"].value)
-    assert sheet["A5"].value.startswith("Empleado:")
-    assert sheet["A6"].value == "Fecha"
+    assert workbook.sheetnames[:3] == ["Eventos", "Sesiones", "Resumen recargos"]
+    sheet = workbook["Eventos"]
+    assert sheet["A1"].value == "ID"
+    assert sheet["B1"].value == "Nombre"
+    assert sheet["C1"].value == "Fecha / Hora"
+    assert sheet["D1"].value == "Estado"
+    assert sheet["E1"].value == "Tipo de Registro"
+    assert sheet["A2"].value is not None or sheet["B2"].value is not None
+    assert sheet["C2"].value is not None
+    # Sin notas “MODIFICADO” / explicaciones: igual al Excel del reloj.
+    for row in sheet.iter_rows(min_row=1, max_row=min(sheet.max_row, 50), max_col=1):
+        value = str(row[0].value or "")
+        assert "MODIFICADO" not in value.upper()
+        assert "ajustad" not in value.lower()
+    sesiones = workbook["Sesiones"]
+    assert sesiones["A1"].value == "ID"
+    assert sesiones["F1"].value == "Horas 50%"
+    resumen = workbook["Resumen recargos"]
+    assert resumen["E1"].value == "Horas 50%"
+    assert resumen["F1"].value == "Horas 25%"
+    assert resumen["G1"].value == "Horas 100%"
+    for row in resumen.iter_rows(min_row=1, max_row=resumen.max_row, max_col=1):
+        value = str(row[0].value or "")
+        assert "ajustad" not in value.lower()
+        assert "bono" not in value.lower()
 
 
 def test_api_roles_then_modified_asistencia_excel():
@@ -245,9 +301,11 @@ def test_api_roles_then_modified_asistencia_excel():
     assert payload["downloadName"] == "ASISTENCIA AGOSTO 2026 MODIFICADO.xlsx"
 
     baque = next(emp for emp in payload["employees"] if "BAQUE" in emp["name"])
-    assert baque["extra50"] == 33.5
-    assert baque["extra100"] == 67.5
+    baque_meta = next(rol for rol in roles.json()["roles"] if "BAQUE" in rol["employeeName"])
+    assert baque["extra50"] == next(line for line in baque_meta["adjustedLines"] if line.get("percent") == 50)["hours"]
+    assert baque["extra100"] == next(line for line in baque_meta["adjustedLines"] if line.get("percent") == 100)["hours"]
     assert baque["adjustedToRol"] is True
+    assert baque_meta["meta"]["adjusted_hours"] < 101
     malats = next(emp for emp in payload["employees"] if "MALATS" in emp["name"])
     assert malats["extra50"] == 30.38
     assert malats["extra100"] == 17.62
@@ -262,12 +320,16 @@ def test_api_roles_then_modified_asistencia_excel():
     assert excel.content[:2] == b"PK"
     assert "ASISTENCIA AGOSTO 2026 MODIFICADO.xlsx" in excel.headers["content-disposition"]
     book = load_workbook(BytesIO(excel.content))
-    assert "MODIFICADO" in str(book["Asistencia"]["A2"].value)
+    assert book.sheetnames[:3] == ["Eventos", "Sesiones", "Resumen recargos"]
+    assert book["Eventos"]["A1"].value == "ID"
+    assert book["Eventos"]["C1"].value == "Fecha / Hora"
+    assert book["Sesiones"]["F1"].value == "Horas 50%"
 
     one = client.get(f"/api/asistencia/{payload['attendanceId']}/0.xlsx")
     assert one.status_code == 200
     one_book = load_workbook(BytesIO(one.content))
-    assert one_book["Asistencia"]["A5"].value.startswith("Empleado:")
+    assert one_book["Eventos"]["A1"].value == "ID"
+    assert one_book["Resumen recargos"]["B1"].value == "Nombre"
     zip_response = client.get(f"/api/asistencia/{payload['attendanceId']}/operarios.zip")
     assert zip_response.status_code == 200
     with ZipFile(BytesIO(zip_response.content)) as archive:
@@ -299,13 +361,15 @@ def test_procesar_todo_downloads_rol_and_attendance():
     total = next(line for line in payload["roles"][0]["adjustedLines"] if line["kind"] == "total")
     assert baque["amount"] == 350
     assert total["amount"] == 984.98
-    assert payload["roles"][0]["meta"]["adjusted_hours"] == 101
+    assert payload["roles"][0]["meta"]["adjusted_hours"] < 101
+    assert payload["roles"][0]["originalLines"][0]["amount"] == payload["roles"][0]["adjustedLines"][0]["amount"]
 
     att = payload["attendance"]
     matched = next(emp for emp in att["employees"] if "BAQUE" in emp["name"])
-    assert matched["extra50"] == 33.5
-    assert matched["extra100"] == 67.5
+    assert matched["extra50"] < 33.5
+    assert matched["extra100"] < 67.5
     assert matched["adjustedToRol"] is True
+    assert round(matched["extra50"] + matched["extra100"], 2) == payload["roles"][0]["meta"]["adjusted_hours"]
 
     rol_xlsx = client.get(f"/api/export/{payload['batchId']}/0.xlsx")
     assert rol_xlsx.status_code == 200
@@ -341,3 +405,5 @@ def test_real_reloj_pdf_reads_event_log():
     assert night.clock_out is not None
     assert night.clock_out.hour <= 8
     assert night.extra_25 > 0
+
+

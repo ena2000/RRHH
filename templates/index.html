@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>RRHH — Rol y asistencia</title>
-    <link rel="stylesheet" href="/static/app.css" />
+    <link rel="stylesheet" href="/static/app.css?v=7" />
   </head>
   <body>
     <div class="wrap">
@@ -20,10 +20,14 @@
             <h1>Primero el rol original, después la asistencia de todos</h1>
             <p class="lede">
               1. Se lee el <strong>Excel original del operario</strong>.
-              En esta prueba, <strong>solo Carlos Baque, Guido Baque, Héctor Baque
-              y Alexis Guaranda</strong> reciben <strong>$350 en BONIFICACIONES</strong>.
-              El resto del dinero se reparte en los <strong>demás rubros</strong>
-              (sueldo, fondos de reserva, horas extra 25/50/100). Las horas se quedan.
+              <strong>Carlos Baque, Guido Baque, Héctor Baque y Alexis Guaranda</strong>
+              reciben <strong>$350 en BONIFICACIONES</strong>.
+              Los demás, si pasan de <strong>48 h extra</strong>, reciben
+              <strong>$250</strong>.
+              El resto del dinero se toma de <strong>fondos / horas 25-50-100</strong>
+              (el <strong>sueldo</strong> y la línea <strong>HORAS EXTRA</strong> sin % no cambian).
+              Las horas 25/50/100 se calculan con sueldo÷240
+              (×1.25 / ×1.50 / ×2.00).
               El Total Ingresos no cambia.
               2. Se lee el <strong>PDF de asistencia de todos</strong>, se pasa a Excel
               y a esos operarios se les cambian las horas para que
@@ -52,8 +56,8 @@
               <label class="btn" for="file">Elegir rol</label>
               <button type="button" id="examples" class="btn btn-ghost">Cargar prueba de 4 operarios</button>
             </div>
-            <input id="file" class="file-visually-hidden" type="file" accept=".xls,.xlsx,.xlsm" multiple />
           </section>
+          <input id="file" class="file-visually-hidden" type="file" accept=".xls,.xlsx,.xlsm" multiple tabindex="-1" aria-hidden="true" />
           <section id="queue" class="card hidden">
             <div class="row-head">
               <h2>Roles listos: <span id="queue-count">0</span></h2>
@@ -76,8 +80,8 @@
               <label class="btn" for="file-pdf">Elegir PDF</label>
               <button type="button" id="example-pdf" class="btn btn-ghost">Usar PDF de ejemplo</button>
             </div>
-            <input id="file-pdf" class="file-visually-hidden" type="file" accept=".pdf,application/pdf" />
           </section>
+          <input id="file-pdf" class="file-visually-hidden" type="file" accept=".pdf,application/pdf" tabindex="-1" aria-hidden="true" />
           <section id="pdf-queue" class="card hidden">
             <div class="row-head">
               <h2 id="pdf-name">PDF listo</h2>
@@ -92,12 +96,16 @@
         </li>
       </ol>
 
-      <section class="card process-card">
+      <section id="process-card" class="card process-card">
         <p id="ready-hint" class="muted">
           Falta el rol y el PDF. Cuando estén los dos, se procesan juntos.
         </p>
-        <button type="button" id="process" class="btn btn-wide" disabled>Procesar rol y ajustar asistencia</button>
-        <button type="button" id="process-pdf" class="hidden" aria-hidden="true">Ajustar asistencia al rol y armar Excel</button>
+        <button type="button" id="process" class="btn btn-wide" disabled>
+          Procesar rol y ajustar asistencia
+        </button>
+        <button type="button" id="process-pdf" class="hidden" aria-hidden="true" tabindex="-1">
+          Ajustar asistencia al rol y armar Excel
+        </button>
       </section>
 
       <p id="error" class="error hidden"></p>
@@ -124,7 +132,7 @@
             <strong id="stat-count">0</strong>
           </article>
           <article class="card stat">
-            <p>Con bono $350</p>
+            <p>Con bonificación</p>
             <strong id="stat-changed">0</strong>
           </article>
           <article class="card stat">
@@ -173,6 +181,6 @@
     <footer>
       Los archivos se procesan en este equipo. El rol actualizado y la asistencia se quedan en tu PC.
     </footer>
-    <script src="/static/app.js"></script>
+    <script src="/static/app.js?v=9"></script>
   </body>
 </html>

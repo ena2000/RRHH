@@ -6,7 +6,14 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from rrhh.asistencia import AttendanceDay, AttendanceEmployee, AttendanceReport, apply_classification, weekday_name
+from rrhh.asistencia import (
+    AttendanceDay,
+    AttendanceEmployee,
+    AttendanceEvent,
+    AttendanceReport,
+    apply_classification,
+    weekday_name,
+)
 from rrhh.feriados import ecuador_holidays
 
 try:
@@ -94,7 +101,10 @@ def parse_attendance_pdf(file_name: str, data: bytes, extra_holidays: set[date] 
         raw_text=raw_text,
     )
 
-    employees = _parse_event_report(lines, report.year, report.month)
+    employees = []
+    events: list[AttendanceEvent] = []
+    parsed_events = _parse_event_report(lines, report.year, report.month)
+    employees, events = parsed_events
     if _usable_days(employees) >= 3:
         report.warnings.append("Leí el reporte de eventos del reloj (entrada/salida).")
     else:
@@ -109,6 +119,7 @@ def parse_attendance_pdf(file_name: str, data: bytes, extra_holidays: set[date] 
             if _usable_days(punches) > _usable_days(employees):
                 employees = punches
                 report.warnings.append("Agrupé marcas de entrada/salida del PDF.")
+        events = []
 
     if not employees:
         snippet = " ".join(raw_text.split())[:280]
@@ -118,6 +129,7 @@ def parse_attendance_pdf(file_name: str, data: bytes, extra_holidays: set[date] 
         )
 
     report.employees = employees
+    report.events = events or _events_from_employees(employees)
     holidays = ecuador_holidays(report.year) | (extra_holidays or set())
     for employee in report.employees:
         for day in employee.days:
@@ -209,9 +221,10 @@ def _parse_tables(tables: list[list[list[str]]], year: int, month: int) -> list[
     return [emp for emp in employees if emp.days]
 
 
-def _parse_event_report(lines: list[str], year: int, month: int) -> list[AttendanceEmployee]:
+def _parse_event_report(lines: list[str], year: int, month: int) -> tuple[list[AttendanceEmployee], list[AttendanceEvent]]:
     punches: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
     ids: dict[str, str] = {}
+    events: list[AttendanceEvent] = []
     for line in lines:
         cleaned = _clean(line)
         if not cleaned or EVENT_SKIP_RE.search(cleaned):
@@ -223,17 +236,28 @@ def _parse_event_report(lines: list[str], year: int, month: int) -> list[Attenda
         times = _times_in(match.group("clock"))
         name = _clean_event_name(match.group("name"))
         emp_id = match.group("id1") or match.group("id2") or ""
+        estado = (match.group("estado") or "").strip()
+        tipo = (match.group("tipo") or "Normal").strip() or "Normal"
         if not day or not times or not name:
             continue
         stamp = datetime.combine(day, times[0])
         punches[name].append((stamp, emp_id))
         if emp_id:
             ids[name] = emp_id
+        events.append(
+            AttendanceEvent(
+                employee_id=emp_id or ids.get(name, ""),
+                name=name,
+                stamped=stamp,
+                estado=estado.title() if estado else "",
+                tipo=tipo.title() if tipo else "Normal",
+            )
+        )
 
     employees: list[AttendanceEmployee] = []
-    for name, events in punches.items():
+    for name, stamps in punches.items():
         unique: list[datetime] = []
-        for stamp, _emp_id in sorted(events):
+        for stamp, _emp_id in sorted(stamps):
             if unique and stamp - unique[-1] <= timedelta(minutes=2):
                 continue
             unique.append(stamp)
@@ -252,7 +276,36 @@ def _parse_event_report(lines: list[str], year: int, month: int) -> list[Attenda
             )
         if employee.days:
             employees.append(employee)
-    return employees
+    # Mantener el orden del PDF / Excel del reloj (no ordenar por nombre).
+    return employees, events
+
+
+def _events_from_employees(employees: list[AttendanceEmployee]) -> list[AttendanceEvent]:
+    events: list[AttendanceEvent] = []
+    for employee in employees:
+        for day in employee.days:
+            if day.clock_in:
+                events.append(
+                    AttendanceEvent(
+                        employee_id=employee.employee_id,
+                        name=employee.name,
+                        stamped=day.clock_in,
+                        estado="Entrada",
+                        tipo="Normal",
+                    )
+                )
+            if day.clock_out:
+                events.append(
+                    AttendanceEvent(
+                        employee_id=employee.employee_id,
+                        name=employee.name,
+                        stamped=day.clock_out,
+                        estado="Salida",
+                        tipo="Normal",
+                    )
+                )
+    events.sort(key=lambda item: (item.name.lower(), item.stamped))
+    return events
 
 
 def _pair_shift_times(stamps: list[datetime]) -> list[tuple[datetime, datetime | None]]:
@@ -273,15 +326,24 @@ def _pair_shift_times(stamps: list[datetime]) -> list[tuple[datetime, datetime |
 
 
 def _same_shift(cluster: list[datetime], nxt: datetime) -> bool:
+    """Une marcas del mismo turno.
+
+    El reloj a menudo marca todo como Entrada y deja huecos de almuerzo > 5 h
+    (ej. 06:27 → 14:31 el mismo día). En el mismo día calendario se agrupan
+    primera→última, salvo mañana + noche (>=18:00) que abre turno nocturno.
+    """
     start = cluster[0]
     prev = cluster[-1]
     if nxt - start > MAX_SHIFT:
         return False
-    if start.time() < time(14, 0) and nxt.time() >= time(18, 0) and nxt.date() == start.date():
-        return False
-    gap = nxt - prev
-    if gap <= LUNCH_GAP:
+
+    # Mismo día: una jornada (entrada, almuerzo, salida), aunque el hueco sea largo.
+    if nxt.date() == start.date():
+        if start.time() < time(14, 0) and nxt.time() >= time(18, 0):
+            return False
         return True
+
+    gap = nxt - prev
     overnight = (
         prev.time() >= time(17, 0)
         and nxt.time() <= time(8, 0)
@@ -294,7 +356,7 @@ def _same_shift(cluster: list[datetime], nxt: datetime) -> bool:
 def _clean_event_name(value: str) -> str:
     text = _clean(value)
     text = re.sub(r"\b(?:normal|entrada|salida|manual)\b", " ", text, flags=re.I)
-    text = re.sub(r"\b\d+\b", " ", text)
+    # No quitar dígitos: en el reloj el nombre a veces trae el ID (ej. "nataliacox 57").
     text = re.sub(r"\s+", " ", text).strip(" -:")
     if len(text) < 3 or EVENT_SKIP_RE.search(text):
         return ""

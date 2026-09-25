@@ -29,6 +29,7 @@ const exportAttZip = document.querySelector("#export-att-zip")
 const exportPack = document.querySelector("#export-pack")
 const downloads = document.querySelector("#downloads")
 const readyHint = document.querySelector("#ready-hint")
+const processCard = document.querySelector("#process-card")
 
 const queue = new Map()
 let batch = null
@@ -161,11 +162,20 @@ function refreshPdfHint() {
 function refreshReady() {
   const hasRoles = queue.size > 0
   const hasPdf = Boolean(pdfFile)
-  if (processBtn) processBtn.disabled = !(hasRoles && hasPdf)
+  const ready = hasRoles && hasPdf
+  if (processBtn) {
+    processBtn.disabled = !ready
+    processBtn.removeAttribute("hidden")
+    processBtn.style.display = "inline-flex"
+  }
+  if (processCard) {
+    processCard.classList.toggle("is-ready", ready)
+    processCard.hidden = false
+  }
   if (readyHint) {
-    if (hasRoles && hasPdf) {
+    if (ready) {
       readyHint.textContent =
-        `Listo: ${queue.size} rol(es) y ${pdfFile.name}. Solo Carlos, Guido, Héctor Baque y Alexis Guaranda reciben $350 de bonificación; el resto va a los demás rubros. Luego se ajusta la asistencia de esos operarios.`
+        `Listo: ${queue.size} rol(es) y ${pdfFile.name}. Los 4 de prueba llevan $350; el resto, si pasa de 48 h extra, lleva $250. Luego se ajusta la asistencia de esos operarios.`
     } else if (hasRoles) {
       readyHint.textContent = "Ya está el rol. Falta el PDF de asistencia de todos."
     } else if (hasPdf) {
@@ -276,7 +286,6 @@ async function procesar() {
   } catch (error) {
     showError(error.message)
   } finally {
-    processBtn.disabled = false
     processBtn.textContent = "Procesar rol y ajustar asistencia"
     refreshReady()
   }
@@ -374,9 +383,10 @@ function renderResults() {
     .map((rol, index) => {
       const hours = rol.meta?.original_hours ?? 0
       const changed = rol.meta?.changed
+      const bonus = rol.meta?.bonus_amount ?? 0
       return `<button type="button" class="emp ${index === selected ? "active" : ""}" data-i="${index}">
         ${escapeHtml(rol.employeeName)}
-        <small>${rol.error ? "Error de lectura" : changed ? `${hours.toFixed(2)} h extra · +$350 bono` : `${hours.toFixed(2)} h extra`}</small>
+        <small>${rol.error ? "Error de lectura" : changed ? `${hours.toFixed(2)} h extra · +$${bonus.toFixed(0)} bono` : `${hours.toFixed(2)} h extra`}</small>
       </button>`
     })
     .join("")
@@ -423,7 +433,7 @@ function renderDetail() {
         <p class="muted">${escapeHtml(rol.fileName)}</p>
       </div>
       <div>
-        <span class="badge ${meta.changed ? "warn" : ""}">${meta.changed ? "+$350 bonificación" : "Sin cambios"}</span>
+        <span class="badge ${meta.changed ? "warn" : ""}">${meta.changed ? `+$${Number(meta.bonus_amount || 0).toFixed(0)} bonificación` : "Sin cambios"}</span>
         <a class="btn btn-ghost" href="/api/export/${batch.batchId}/${selected}.xlsx">Descargar este Excel</a>
       </div>
     </div>
@@ -431,7 +441,7 @@ function renderDetail() {
     ${
       meta.changed
         ? `<div class="facts">
-            <div><span>Horas extra (se quedan)</span><strong>${meta.adjusted_hours.toFixed(2)} h · ${money(meta.adjusted_overtime_amount)}</strong></div>
+            <div><span>Horas extra (recalculadas)</span><strong>${meta.adjusted_hours.toFixed(2)} h · ${money(meta.adjusted_overtime_amount)}</strong></div>
             <div><span>Valor original de extras</span><strong>${meta.original_hours.toFixed(2)} h · ${money(meta.original_overtime_amount)}</strong></div>
             <div><span>BONIFICACIONES</span><strong>${money(meta.bonus_amount)}</strong></div>
           </div>`
@@ -467,7 +477,12 @@ function renderAttendance() {
     .map((emp, index) => {
       const extra = emp.extra50 + emp.extra25 + emp.extra100
       const rec = attendance.reconcile.find((row) => namesLoose(row.attendanceName, emp.name) || namesLoose(row.employeeName, emp.name))
-      const mark = rec ? (rec.coincides ? " · coincide con el rol" : " · no coincide") : ""
+      let mark = ""
+      if (rec?.hasPayrollOvertime) {
+        mark = rec.coincides ? " · coincide con el rol" : " · no coincide"
+      } else if (emp.adjustedToRol) {
+        mark = " · horas iguales al rol"
+      }
       return `<button type="button" class="emp ${index === selectedAtt ? "active" : ""}" data-i="${index}">
         ${escapeHtml(emp.name)}
         <small>${extra.toFixed(2)} h extra · 50% ${emp.extra50.toFixed(2)} · 25% ${emp.extra25.toFixed(2)} · 100% ${emp.extra100.toFixed(2)}${mark}</small>
@@ -530,7 +545,7 @@ function renderAttDetail() {
         <p class="muted">${escapeHtml(emp.department || "Asistencia")} ${emp.employeeId ? "· " + escapeHtml(emp.employeeId) : ""}</p>
       </div>
       <div>
-        <span class="badge ${rec ? (rec.coincides ? "ok" : "bad") : ""}">${emp.adjustedToRol ? "Horas iguales al rol" : rec ? (rec.coincides ? "Coincide con el rol" : "No coincide") : "Solo asistencia"}</span>
+        <span class="badge ${recBadgeClass(rec, emp)}">${recBadgeText(rec, emp)}</span>
         <a class="btn btn-ghost" href="/api/asistencia/${attendance.attendanceId}/${selectedAtt}.xlsx">Descargar Excel de ${escapeHtml(emp.name)}</a>
       </div>
     </div>
@@ -567,6 +582,18 @@ function table(title, lines, highlight = false) {
     ? `<tfoot><tr><td>Total Ingresos</td><td class="num">${money(total.amount)}</td></tr></tfoot>`
     : ""
   return `<div><h3>${title}</h3><table><thead><tr><th>Concepto</th><th>Valor</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`
+}
+
+function recBadgeClass(rec, emp) {
+  if (emp.adjustedToRol || (rec && rec.hasPayrollOvertime && rec.coincides)) return "ok"
+  if (rec && rec.hasPayrollOvertime && !rec.coincides) return "bad"
+  return ""
+}
+
+function recBadgeText(rec, emp) {
+  if (emp.adjustedToRol) return "Horas iguales al rol"
+  if (rec?.hasPayrollOvertime) return rec.coincides ? "Coincide con el rol" : "No coincide"
+  return "Solo asistencia (sin rol)"
 }
 
 function money(value) {

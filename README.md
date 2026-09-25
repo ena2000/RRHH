@@ -2,18 +2,18 @@
 
 App en **Python** para ajustar un rol de pago y cruzarlo con la asistencia del mes.
 
-## Prueba de 4 operarios
+## Bonificaciones
 
-Solo estos reciben **$350 en BONIFICACIONES**:
+**$350** (siempre) para:
 
 - Carlos Baque
 - Guido Baque
 - Héctor Baque
 - Alexis Guaranda
 
-El resto del dinero se reparte en los **demás rubros** (sueldo, fondos de reserva, horas extra 25%, 50% y 100%). Las horas se quedan. El **Total Ingresos no cambia**.
+**$250** para el resto si pasan de **48 h** de horas extra.
 
-Los demás operarios no se tocan.
+El resto del dinero se toma de **fondos / horas 25-50-100** (el **sueldo** y la línea **HORAS EXTRA** sin % **no cambian**). Las horas 25/50/100 se calculan con **sueldo ÷ 240** × 1.25 / 1.50 / 2.00. El **Total Ingresos no cambia**.
 
 ## Cómo usarla
 

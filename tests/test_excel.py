@@ -22,12 +22,13 @@ def test_excel_roundtrip_inserts_bonus():
     grid = [[cell.value for cell in row] for row in sheet.iter_rows()]
     concepts = [row[0] for row in grid if row and row[0]]
     assert "BONIFICACIONES" in concepts
-    assert "HORAS EXTRA (33.50 hrs. al 50%)" in concepts
-    assert "HORAS EXTRA (67.50 hrs. al 100%)" in concepts
+    overtime_concepts = [c for c in concepts if isinstance(c, str) and "HORAS EXTRA (" in c]
+    assert any("hrs. al 50%)" in c for c in overtime_concepts)
+    assert any("hrs. al 100%)" in c for c in overtime_concepts)
+    assert all("33.50" not in c and "67.50" not in c for c in overtime_concepts)
 
     bonus_row = next(row for row in grid if row[0] == "BONIFICACIONES")
-    overtime_row = next(row for row in grid if row[0] == "HORAS EXTRA (67.50 hrs. al 100%)")
-    overtime_50 = next(row for row in grid if row[0] == "HORAS EXTRA (33.50 hrs. al 50%)")
+    overtime_row = next(row for row in grid if isinstance(row[0], str) and "al 100%)" in row[0])
     total_row = next(row for row in grid if row[0] == "Total Ingresos")
     assert float(bonus_row[1]) == 350
     assert float(total_row[1]) == 984.98
@@ -131,11 +132,23 @@ def test_keeps_original_font_and_bold():
     workbook = load_workbook(BytesIO(output))
     sheet = workbook.active
 
-    overtime_50 = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "HORAS EXTRA (33.50 hrs. al 50%)")
-    overtime_100 = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "HORAS EXTRA (67.50 hrs. al 100%)")
+    overtime_50 = next(
+        cell
+        for row in sheet.iter_rows()
+        for cell in row
+        if isinstance(cell.value, str) and "al 50%)" in cell.value and "HORAS EXTRA" in cell.value
+    )
+    overtime_100 = next(
+        cell
+        for row in sheet.iter_rows()
+        for cell in row
+        if isinstance(cell.value, str) and "al 100%)" in cell.value and "HORAS EXTRA" in cell.value
+    )
     bonus = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "BONIFICACIONES")
     total = next(cell for row in sheet.iter_rows() for cell in row if cell.value == "Total Ingresos")
 
+    assert "33.50" not in str(overtime_50.value)
+    assert "67.50" not in str(overtime_100.value)
     assert overtime_50.font.name == "Arial"
     assert overtime_100.font.name == "Arial"
     assert bonus.font.name == "Arial"

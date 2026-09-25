@@ -66,6 +66,8 @@ def apply_roles_to_attendance(
 
 
 def apply_target_hours(employee: AttendanceEmployee, targets: dict[int, float]) -> None:
+    complete = [day for day in employee.days if day.clock_in and day.clock_out]
+    base_days = complete or list(employee.days)
     for percent in (50, 25, 100):
         wanted = round2(targets.get(percent, 0.0) or 0.0)
         attr = ATTR[percent]
@@ -73,11 +75,11 @@ def apply_target_hours(employee: AttendanceEmployee, targets: dict[int, float]) 
             for day in employee.days:
                 setattr(day, attr, 0.0)
             continue
-        pool = [day for day in employee.days if getattr(day, attr) > 0]
+        pool = [day for day in base_days if getattr(day, attr) > 0]
         if not pool:
-            pool = _fallback_days(employee.days, percent)
-        if not pool and employee.days:
-            pool = [employee.days[-1]]
+            pool = _fallback_days(base_days, percent)
+        if not pool and base_days:
+            pool = [base_days[-1]]
         if not pool:
             continue
         _set_hours_on_days(pool, attr, wanted)

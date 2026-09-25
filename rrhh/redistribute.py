@@ -6,8 +6,16 @@ from rrhh.nombres import names_match
 from rrhh.parse import build_overtime_label
 
 DEFAULT_OVERTIME_CAP = 48.0
-OVERTIME_BONUS = 200.0
+# Carlos, Guido, Héctor Baque y Alexis Guaranda → $350 siempre (prueba).
 TEST_BONUS_AMOUNT = 350.0
+# Resto de operarios: si pasan de 48 h extra → $250 de bonificación.
+CAP_BONUS_AMOUNT = 250.0
+# Costo/hora = sueldo / 240 (ej. 482 → $2.008333).
+# 25% noche → ×1.25 (~$2.51), 50% extra → ×1.50 (~$3.01), 100% → ×2.00 (~$4.02).
+HOURS_PER_MONTH = 240.0
+OVERTIME_RATE_FACTOR = {25: 1.25, 50: 1.50, 100: 2.00}
+# No se tocan: sueldo ni la línea genérica "HORAS EXTRA" (sin desglose).
+FIXED_KINDS = frozenset({"sueldo", "horas_extra"})
 TEST_BONUS_OPERATORS = (
     "CARLOS BAQUE",
     "GUIDO BAQUE",
@@ -30,23 +38,76 @@ def redistribute_overtime(
     original_hours = round2(sum(line.hours or 0 for line in overtime_lines))
     original_overtime_amount = sum_amounts([line.amount for line in overtime_lines])
 
-    if not qualifies_for_test_bonus(employee_name):
-        return AdjustedRol(
-            original_lines=original_lines,
-            adjusted_lines=original_lines,
-            meta=_unchanged_meta(
-                original_hours,
-                original_overtime_amount,
-                cap,
-                extra="Solo Carlos, Guido, Héctor Baque y Alexis Guaranda reciben los $350 de bonificación en esta prueba.",
+    if qualifies_for_test_bonus(employee_name):
+        return _apply_bonus(
+            original_lines,
+            original_hours,
+            original_overtime_amount,
+            cap,
+            bonus_amount=TEST_BONUS_AMOUNT,
+            employee_name=employee_name,
+            reason=(
+                f"Prueba: {employee_name or 'este operario'} recibe ${TEST_BONUS_AMOUNT:.0f} "
+                f"en BONIFICACIONES (Carlos, Guido, Héctor Baque o Alexis Guaranda)."
             ),
         )
 
+    if original_hours > cap:
+        return _apply_bonus(
+            original_lines,
+            original_hours,
+            original_overtime_amount,
+            cap,
+            bonus_amount=CAP_BONUS_AMOUNT,
+            employee_name=employee_name,
+            reason=(
+                f"{employee_name or 'Este operario'} pasa de {cap:.0f} h extra "
+                f"({original_hours:.2f} h) → ${CAP_BONUS_AMOUNT:.0f} en BONIFICACIONES."
+            ),
+        )
+
+    return AdjustedRol(
+        original_lines=original_lines,
+        adjusted_lines=original_lines,
+        meta=_unchanged_meta(
+            original_hours,
+            original_overtime_amount,
+            cap,
+            extra=(
+                f"No llega a {cap:.0f} h extra ({original_hours:.2f} h). "
+                f"Solo los 4 de prueba llevan ${TEST_BONUS_AMOUNT:.0f}; "
+                f"el resto con más de {cap:.0f} h lleva ${CAP_BONUS_AMOUNT:.0f}."
+            ),
+        ),
+    )
+
+
+def _apply_bonus(
+    original_lines: list[IncomeLine],
+    original_hours: float,
+    original_overtime_amount: float,
+    cap: float,
+    *,
+    bonus_amount: float,
+    employee_name: str,
+    reason: str,
+) -> AdjustedRol:
     original_total = _total_ingresos(original_lines) or income_sum_excluding_total(original_lines)
-    bonus_amount = min(TEST_BONUS_AMOUNT, original_total)
+    bonus_amount = min(bonus_amount, original_total)
     leftover = round2(original_total - bonus_amount)
+
     others = [line for line in original_lines if line.kind not in {"total", "bonificaciones"}]
-    scaled_others = _scale_amounts(others, leftover)
+    fixed = [line for line in others if line.kind in FIXED_KINDS]
+    flexible = [line for line in others if line.kind not in FIXED_KINDS]
+    fixed_sum = sum_amounts([line.amount for line in fixed])
+    flexible_budget = round2(max(0.0, leftover - fixed_sum))
+
+    fixed_copies = [IncomeLine(**line.__dict__) for line in fixed]
+    flexible_copies = _scale_amounts(flexible, flexible_budget)
+    hourly_cost = _hourly_cost_from_sueldo(original_lines)
+    _sync_overtime_hours_to_amounts(flexible, flexible_copies, original_hours, cap, hourly_cost)
+
+    scaled_others = _merge_fixed_and_flexible(others, fixed_copies, flexible_copies)
     adjusted_lines = _rebuild_lines(original_lines, others, scaled_others, bonus_amount)
     if original_total is not None:
         for line in adjusted_lines:
@@ -73,9 +134,10 @@ def redistribute_overtime(
             bonus_amount=bonus_amount,
             cap=cap,
             note=(
-                f"Prueba: {employee_name or 'este operario'} recibe ${bonus_amount:.2f} "
-                f"en BONIFICACIONES. El resto (${leftover:.2f}) se reparte en los demás "
-                f"rubros (sueldo, fondos, horas extra 25/50/100). Las horas se quedan. "
+                f"{reason} SUELDO y HORAS EXTRA (sin %) no cambian. "
+                f"El resto se toma de fondos/horas 25-50-100. Horas = monto ÷ "
+                f"(sueldo/240 × 1.25/1.50/2.00) → {adjusted_hours:.2f} h "
+                f"(mínimo {cap:.0f} h si el dinero alcanza y antes había más). "
                 f"El Total Ingresos no cambia."
             ),
         ),
@@ -84,6 +146,34 @@ def redistribute_overtime(
 
 def income_sum_excluding_total(lines: list[IncomeLine]) -> float:
     return sum_amounts([line.amount for line in lines if line.kind != "total"])
+
+
+def _merge_fixed_and_flexible(
+    others: list[IncomeLine],
+    fixed_copies: list[IncomeLine],
+    flexible_copies: list[IncomeLine],
+) -> list[IncomeLine]:
+    fixed_by_id = {
+        id(original): copy
+        for original, copy in zip(
+            [line for line in others if line.kind in FIXED_KINDS],
+            fixed_copies,
+        )
+    }
+    flexible_by_id = {
+        id(original): copy
+        for original, copy in zip(
+            [line for line in others if line.kind not in FIXED_KINDS],
+            flexible_copies,
+        )
+    }
+    merged: list[IncomeLine] = []
+    for line in others:
+        if id(line) in fixed_by_id:
+            merged.append(fixed_by_id[id(line)])
+        else:
+            merged.append(flexible_by_id[id(line)])
+    return merged
 
 
 def _scale_amounts(lines: list[IncomeLine], leftover: float) -> list[IncomeLine]:
@@ -99,12 +189,75 @@ def _scale_amounts(lines: list[IncomeLine], leftover: float) -> list[IncomeLine]
         else:
             copy.amount = round2(leftover * line.amount / total_amount)
             assigned = round2(assigned + copy.amount)
-        if copy.kind == "horas_extra_detalle" and copy.percent:
-            copy.concept = build_overtime_label(
-                copy.hours or 0, copy.percent, copy.hours_separator
-            )
         scaled.append(copy)
     return scaled
+
+
+def _hourly_cost_from_sueldo(lines: list[IncomeLine]) -> float | None:
+    """Costo hora base = sueldo original / 240."""
+    for line in lines:
+        if line.kind == "sueldo" and line.amount > 0:
+            return line.amount / HOURS_PER_MONTH
+    return None
+
+
+def _overtime_hour_rate(percent: int | None, hourly_cost: float | None, original: IncomeLine) -> float | None:
+    if percent and hourly_cost and percent in OVERTIME_RATE_FACTOR:
+        return hourly_cost * OVERTIME_RATE_FACTOR[percent]
+    if original.hours and original.hours > 0 and original.amount > 0:
+        return original.amount / original.hours
+    return None
+
+
+def _sync_overtime_hours_to_amounts(
+    originals: list[IncomeLine],
+    scaled: list[IncomeLine],
+    original_hours: float,
+    cap: float,
+    hourly_cost: float | None = None,
+) -> None:
+    """Horas = monto ÷ tarifa oficial (sueldo/240 × factor); piso en `cap` si alcanza."""
+    pairs = [
+        (original, copy)
+        for original, copy in zip(originals, scaled)
+        if copy.kind == "horas_extra_detalle" and original.percent
+    ]
+    if not pairs:
+        return
+
+    for original, copy in pairs:
+        rate = _overtime_hour_rate(copy.percent, hourly_cost, original)
+        if rate and rate > 0 and copy.amount > 0:
+            copy.hours = round2(copy.amount / rate)
+        elif original.hours and original.amount > 0:
+            copy.hours = round2(original.hours * copy.amount / original.amount)
+        else:
+            copy.hours = 0.0
+
+    adjusted_total = round2(sum(copy.hours or 0 for _, copy in pairs))
+    floor = cap if original_hours >= cap else 0.0
+    if floor > 0 and 0 < adjusted_total < floor:
+        cost_for_floor = 0.0
+        for original, copy in pairs:
+            rate = _overtime_hour_rate(copy.percent, hourly_cost, original) or 0.0
+            share = (copy.hours or 0) / adjusted_total
+            cost_for_floor = round2(cost_for_floor + floor * share * rate)
+        ot_budget = sum_amounts([copy.amount for _, copy in pairs])
+        if cost_for_floor <= ot_budget + 0.02:
+            factor = floor / adjusted_total
+            assigned = 0.0
+            for index, (_, copy) in enumerate(pairs):
+                if index == len(pairs) - 1:
+                    copy.hours = round2(floor - assigned)
+                else:
+                    copy.hours = round2((copy.hours or 0) * factor)
+                    assigned = round2(assigned + (copy.hours or 0))
+
+    for _, copy in pairs:
+        if copy.percent:
+            copy.concept = build_overtime_label(
+                copy.hours or 0, copy.percent, copy.hours_separator or "."
+            )
 
 
 def _rebuild_lines(
@@ -169,7 +322,7 @@ def _unchanged_meta(
     if original_hours == 0:
         note = "No hay líneas de horas extra con horas desglosadas."
     else:
-        note = f"Las horas extra ({original_hours:.2f} h) no se tocan en esta prueba."
+        note = f"Las horas extra ({original_hours:.2f} h) no se tocan."
     if extra:
         note = f"{note} {extra}"
     return AdjustmentMeta(

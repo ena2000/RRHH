@@ -175,7 +175,7 @@ function refreshReady() {
   if (readyHint) {
     if (ready) {
       readyHint.textContent =
-        `Listo: ${queue.size} rol(es) y ${pdfFile.name}. Los 4 de prueba llevan $350; el resto, si pasa de 48 h extra, lleva $250. Luego se ajusta la asistencia de esos operarios.`
+        `Listo: ${queue.size} rol(es) y ${pdfFile.name}. Los 4 de prueba llevan $350; el resto, si pasa de 48 h extra, lleva $250. El desglose de extras queda solo al 50%. Luego se ajusta la asistencia.`
     } else if (hasRoles) {
       readyHint.textContent = "Ya está el rol. Falta el PDF de asistencia de todos."
     } else if (hasPdf) {

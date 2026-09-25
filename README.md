@@ -13,7 +13,7 @@ App en **Python** para ajustar un rol de pago y cruzarlo con la asistencia del m
 
 **$250** para el resto si pasan de **48 h** de horas extra.
 
-El resto del dinero se toma de **fondos / horas 25-50-100** (el **sueldo** y la línea **HORAS EXTRA** sin % **no cambian**). Las horas 25/50/100 se calculan con **sueldo ÷ 240** × 1.25 / 1.50 / 2.00. El **Total Ingresos no cambia**.
+El resto del dinero se toma de **fondos / horas extra** (el **sueldo** y la línea **HORAS EXTRA** sin % **no cambian**). El desglose queda **solo al 50%** (sin 25% ni 100%). El **Total Ingresos no cambia**.
 
 ## Cómo usarla
 

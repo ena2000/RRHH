@@ -176,16 +176,20 @@ def test_attendance_rewritten_to_adjusted_rol_hours():
     baque_rol = next(rol for rol in roles if "BAQUE" in rol.employee_name)
     expected_50 = next(line for line in baque_rol.adjusted.adjusted_lines if line.percent == 50).hours
     expected_100 = next(line for line in baque_rol.adjusted.adjusted_lines if line.percent == 100).hours
+    assert expected_100 == 0
     assert baque.extra_50 == expected_50
-    assert baque.extra_100 == expected_100
+    assert baque.extra_100 == 0
     assert baque.extra_25 == 0
-    assert round(baque.extra_50 + baque.extra_100, 2) == baque_rol.adjusted.meta.adjusted_hours
+    assert baque.extra_50 == baque_rol.adjusted.meta.adjusted_hours
     assert baque_rol.adjusted.meta.adjusted_hours < 101
     assert baque.adjusted_to_rol is True
 
+    malats_rol = next(rol for rol in roles if "MALATS" in rol.employee_name)
+    # Malats tiene exactamente 48 h → sin bono → desglose original intacto.
+    assert malats_rol.adjusted.meta.changed is False
     assert malats.extra_50 == 30.38
     assert malats.extra_100 == 17.62
-    assert round(malats.extra_50 + malats.extra_100, 2) == 48
+    assert malats.extra_25 == 0
 
     assert moran.extra_50 == 12
     assert moran.extra_25 == 18
@@ -231,8 +235,9 @@ def test_sample_pdf_roundtrip_and_excel_format():
     baque = next(emp for emp in report.employees if "BAQUE" in emp.name)
     expected_50 = next(line for line in roles[0].adjusted.adjusted_lines if line.percent == 50).hours
     expected_100 = next(line for line in roles[0].adjusted.adjusted_lines if line.percent == 100).hours
+    assert expected_100 == 0
     assert baque.extra_50 == expected_50
-    assert baque.extra_100 == expected_100
+    assert baque.extra_100 == 0
     cruce = reconcile_with_roles(report, roles)
     assert next(row for row in cruce if "BAQUE" in row.employee_name).coincides
 
@@ -316,7 +321,8 @@ def test_api_roles_then_modified_asistencia_excel():
     baque = next(emp for emp in payload["employees"] if "BAQUE" in emp["name"])
     baque_meta = next(rol for rol in roles.json()["roles"] if "BAQUE" in rol["employeeName"])
     assert baque["extra50"] == next(line for line in baque_meta["adjustedLines"] if line.get("percent") == 50)["hours"]
-    assert baque["extra100"] == next(line for line in baque_meta["adjustedLines"] if line.get("percent") == 100)["hours"]
+    assert baque["extra100"] == 0
+    assert next(line for line in baque_meta["adjustedLines"] if line.get("percent") == 100)["hours"] == 0
     assert baque["adjustedToRol"] is True
     assert baque_meta["meta"]["adjusted_hours"] < 101
     malats = next(emp for emp in payload["employees"] if "MALATS" in emp["name"])
@@ -381,10 +387,10 @@ def test_procesar_todo_downloads_rol_and_attendance():
 
     att = payload["attendance"]
     matched = next(emp for emp in att["employees"] if "BAQUE" in emp["name"])
-    assert matched["extra50"] < 33.5
-    assert matched["extra100"] < 67.5
+    assert matched["extra100"] == 0
+    assert matched["extra25"] == 0
     assert matched["adjustedToRol"] is True
-    assert round(matched["extra50"] + matched["extra100"], 2) == payload["roles"][0]["meta"]["adjusted_hours"]
+    assert matched["extra50"] == payload["roles"][0]["meta"]["adjusted_hours"]
 
     rol_xlsx = client.get(f"/api/export/{payload['batchId']}/0.xlsx")
     assert rol_xlsx.status_code == 200

@@ -115,6 +115,8 @@ def _apply_bonus(
                 line.amount = original_total
                 break
 
+    _collapse_overtime_to_50pct(adjusted_lines, hourly_cost)
+
     adjusted_hours = round2(
         sum(line.hours or 0 for line in adjusted_lines if line.kind == "horas_extra_detalle")
     )
@@ -135,10 +137,8 @@ def _apply_bonus(
             cap=cap,
             note=(
                 f"{reason} SUELDO y HORAS EXTRA (sin %) no cambian. "
-                f"El resto se toma de fondos/horas 25-50-100. Horas = monto ÷ "
-                f"(sueldo/240 × 1.25/1.50/2.00) → {adjusted_hours:.2f} h "
-                f"(mínimo {cap:.0f} h si el dinero alcanza y antes había más). "
-                f"El Total Ingresos no cambia."
+                f"Todo el desglose de extras queda solo al 50% "
+                f"({adjusted_hours:.2f} h). El Total Ingresos no cambia."
             ),
         ),
     )
@@ -191,6 +191,44 @@ def _scale_amounts(lines: list[IncomeLine], leftover: float) -> list[IncomeLine]
             assigned = round2(assigned + copy.amount)
         scaled.append(copy)
     return scaled
+
+
+def _collapse_overtime_to_50pct(lines: list[IncomeLine], hourly_cost: float | None) -> None:
+    """Concentra todo el detalle de extras en una sola línea al 50%; 25% y 100% quedan en 0."""
+    detail = [line for line in lines if line.kind == "horas_extra_detalle" and line.percent]
+    if not detail:
+        return
+
+    total_amount = sum_amounts([line.amount for line in detail])
+    target = next((line for line in detail if line.percent == 50), None)
+    if target is None:
+        target = detail[0]
+        target.percent = 50
+
+    rate = None
+    if hourly_cost and hourly_cost > 0:
+        rate = hourly_cost * OVERTIME_RATE_FACTOR[50]
+    elif target.hours and target.hours > 0 and target.amount > 0 and target.percent == 50:
+        rate = target.amount / target.hours
+
+    for line in detail:
+        if line is target:
+            line.percent = 50
+            line.amount = total_amount
+            if rate and rate > 0 and total_amount > 0:
+                line.hours = round2(total_amount / rate)
+            elif total_amount <= 0:
+                line.hours = 0.0
+            line.concept = build_overtime_label(
+                line.hours or 0, 50, line.hours_separator or "."
+            )
+        else:
+            line.amount = 0.0
+            line.hours = 0.0
+            if line.percent:
+                line.concept = build_overtime_label(
+                    0.0, line.percent, line.hours_separator or "."
+                )
 
 
 def _hourly_cost_from_sueldo(lines: list[IncomeLine]) -> float | None:

@@ -37,7 +37,7 @@ def apply_roles_to_attendance(
     roles: list[ProcessedRol],
     cap: float = DEFAULT_OVERTIME_CAP,
 ) -> AttendanceReport:
-    """Reescribe extras de asistencia para que coincidan con las horas del rol (25/50/100)."""
+    """Reescribe extras de asistencia para que coincidan con las horas del rol."""
     for employee in report.employees:
         employee.snapshot_clock_hours()
 
@@ -51,10 +51,12 @@ def apply_roles_to_attendance(
         if not found:
             continue
         employee = next(item for item in report.employees if item.name == found)
+        # Tras bono el rol solo deja 50% (25/100 = 0). Sin bono conserva el desglose original.
+        ot = adjusted_overtime_hours(rol)
         targets = {
-            50: adjusted_overtime_hours(rol).get(50, {"hours": 0.0})["hours"],
-            25: adjusted_overtime_hours(rol).get(25, {"hours": 0.0})["hours"],
-            100: adjusted_overtime_hours(rol).get(100, {"hours": 0.0})["hours"],
+            50: ot.get(50, {"hours": 0.0})["hours"],
+            25: ot.get(25, {"hours": 0.0})["hours"],
+            100: ot.get(100, {"hours": 0.0})["hours"],
         }
         apply_target_hours(employee, targets)
         employee.adjusted_to_rol = True

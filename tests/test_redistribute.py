@@ -67,12 +67,14 @@ def test_baque_bonus_keeps_sueldo_and_recalculates_detail_hours():
     assert sueldo.amount == 492.02
     assert unlabeled.amount == 37.44
     assert fondos.amount < 75.74
-    assert adjusted_50.hours < 33.5
-    assert adjusted_100.hours < 67.5
-    assert "33.50" not in adjusted_50.concept
-    assert "67.50" not in adjusted_100.concept
-    assert f"{adjusted_50.hours:.2f}" in adjusted_50.concept
-    assert f"{adjusted_100.hours:.2f}" in adjusted_100.concept
+    assert adjusted_100.amount == 0
+    assert adjusted_100.hours == 0
+    assert adjusted_50.amount > 0
+    assert adjusted_50.hours > 0
+    assert "50%" in adjusted_50.concept
+    assert "0.00" in adjusted_100.concept
+    rate_50 = (492.02 / 240) * 1.5
+    assert abs(adjusted_50.hours - adjusted_50.amount / rate_50) <= 0.02
     assert income_sum_excluding_total(result.adjusted_lines) == 984.98
     assert round(
         sueldo.amount
@@ -112,6 +114,12 @@ def test_other_operators_over_48h_get_250():
     bonus = next(line for line in result.adjusted_lines if line.kind == "bonificaciones")
     assert bonus.amount == 250
     assert next(line for line in result.adjusted_lines if line.kind == "sueldo").amount == 400
+    line_50 = next(line for line in result.adjusted_lines if line.percent == 50)
+    line_100 = next(line for line in result.adjusted_lines if line.percent == 100)
+    assert line_100.amount == 0
+    assert line_100.hours == 0
+    assert line_50.amount > 0
+    assert line_50.hours > 0
     assert income_sum_excluding_total(result.adjusted_lines) == 820
 
 
@@ -151,10 +159,17 @@ def test_guido_gets_350_keeps_sueldo_and_updates_hours():
     total = next(line for line in result.adjusted_lines if line.kind == "total")
     sueldo = next(line for line in result.adjusted_lines if line.kind == "sueldo")
     line_25 = next(line for line in result.adjusted_lines if line.percent == 25)
+    line_50 = next(line for line in result.adjusted_lines if line.percent == 50)
+    line_100 = next(line for line in result.adjusted_lines if line.percent == 100)
     assert bonus.amount == 350
     assert total.amount == 843.50
     assert sueldo.amount == 492.02
-    assert line_25.hours < 84.82
+    assert line_25.hours == 0
+    assert line_25.amount == 0
+    assert line_100.hours == 0
+    assert line_100.amount == 0
+    assert line_50.amount > 0
+    assert line_50.hours > 0
     assert income_sum_excluding_total(result.adjusted_lines) == 843.50
 
 
@@ -172,9 +187,15 @@ def test_carlos_gets_350_and_hours_follow_amounts_under_48():
     assert next(line for line in result.adjusted_lines if line.kind == "bonificaciones").amount == 350
     assert next(line for line in result.adjusted_lines if line.kind == "total").amount == 644.29
     assert next(line for line in result.adjusted_lines if line.kind == "sueldo").amount == 492.02
+    line_50 = next(line for line in result.adjusted_lines if line.percent == 50)
+    line_25 = next(line for line in result.adjusted_lines if line.percent == 25)
     line_100 = next(line for line in result.adjusted_lines if line.percent == 100)
-    assert line_100.hours < 14.55
-    assert result.meta.adjusted_hours < 48
+    assert line_25.hours == 0 and line_25.amount == 0
+    assert line_100.hours == 0 and line_100.amount == 0
+    # Con bono $350 el presupuesto flexible puede quedar en 0 → extras solo al 50% en $0.
+    assert line_50.percent == 50
+    assert result.meta.adjusted_hours == line_50.hours
+    assert next(line for line in result.adjusted_lines if line.kind == "total").amount == 644.29
 
 
 def test_screenshot_case_keeps_sueldo_and_horas_extra_label():
@@ -194,10 +215,10 @@ def test_screenshot_case_keeps_sueldo_and_horas_extra_label():
     assert sueldo.amount == 492.02
     assert unlabeled.amount == 49.92
     assert bonus.amount == 350
-    assert "36.00" not in line_50.concept
-    assert "80.00" not in line_100.concept
-    assert line_50.hours < 36
-    assert line_100.hours < 80
+    assert line_100.amount == 0
+    assert line_100.hours == 0
+    assert line_50.amount > 0
+    assert "50%" in line_50.concept
     rate_50 = (492.02 / 240) * 1.5
     assert abs(line_50.hours - line_50.amount / rate_50) <= 0.02
 
@@ -265,8 +286,34 @@ def test_hourly_rates_from_sueldo_482():
     result = redistribute_overtime(lines, 48, "CARLOS BAQUE")
     assert result.meta.bonus_amount == 350
     line_50 = next(line for line in result.adjusted_lines if line.percent == 50)
+    line_25 = next(line for line in result.adjusted_lines if line.percent == 25)
+    line_100 = next(line for line in result.adjusted_lines if line.percent == 100)
     rate_50 = cost * 1.50
+    assert line_25.amount == 0 and line_100.amount == 0
     assert abs(line_50.hours - line_50.amount / rate_50) <= 0.02
+
+
+def test_munoz_250_collapses_all_detail_to_50():
+    lines = [
+        IncomeLine("SUELDO", 500, "sueldo"),
+        IncomeLine("HORAS EXTRA", 12.50, "horas_extra"),
+        IncomeLine("HORAS EXTRA (54.00 hrs. al 50%)", 168.75, "horas_extra_detalle", hours=54, percent=50),
+        IncomeLine("HORAS EXTRA (44.50 hrs. al 100%)", 185.42, "horas_extra_detalle", hours=44.5, percent=100),
+        IncomeLine("Total Ingresos", 866.67, "total"),
+    ]
+    result = redistribute_overtime(lines, 48, "MUNOZ PALADINES WILSON JOSE")
+    assert result.meta.changed is True
+    assert result.meta.bonus_amount == 250
+    line_50 = next(line for line in result.adjusted_lines if line.percent == 50)
+    line_100 = next(line for line in result.adjusted_lines if line.percent == 100)
+    assert line_100.amount == 0
+    assert line_100.hours == 0
+    assert line_50.amount > 0
+    assert line_50.hours > 0
+    assert result.meta.adjusted_hours == line_50.hours
+    rate_50 = (500 / 240) * 1.5
+    assert abs(line_50.hours - line_50.amount / rate_50) <= 0.02
+    assert income_sum_excluding_total(result.adjusted_lines) == 866.67
 
 
 def test_filename():

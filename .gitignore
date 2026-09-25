@@ -12,3 +12,7 @@ dist/
 build/
 *.pem
 npm-debug.log*
+
+uvicorn.log
+uvicorn.log.err
+

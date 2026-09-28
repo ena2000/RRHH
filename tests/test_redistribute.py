@@ -142,6 +142,46 @@ def test_other_operators_over_48h_get_250():
     assert income_sum_excluding_total(result.adjusted_lines) == 820
 
 
+def test_merchan_bonus_falls_back_to_150_keeps_rest():
+    """Caso especial: >48 h pero $250 no cabe → $150; fondos y HE se quedan."""
+    from rrhh.redistribute import SPECIAL_CASE_BONUS_AMOUNT
+
+    lines = [
+        IncomeLine("SUELDO", 482.0, "sueldo"),
+        IncomeLine("FONDOS RESERVA", 54.62, "fondos_reserva"),
+        IncomeLine(
+            "HORAS EXTRA (52.33 hrs. al 50%)",
+            157.64,
+            "horas_extra_detalle",
+            hours=52.33,
+            percent=50,
+        ),
+        IncomeLine(
+            "HORAS EXTRA (4.00 hrs. al 100%)",
+            16.07,
+            "horas_extra_detalle",
+            hours=4.0,
+            percent=100,
+        ),
+        IncomeLine("Total Ingresos", 710.33, "total"),
+    ]
+    result = redistribute_overtime(lines, 48, "MERCHAN TOALA KEVIN ANDRES")
+    assert result.meta.changed is True
+    assert result.meta.original_hours == 56.33
+    assert result.meta.bonus_amount == SPECIAL_CASE_BONUS_AMOUNT
+    bonus = next(line for line in result.adjusted_lines if line.kind == "bonificaciones")
+    assert bonus.amount == 150
+    assert next(line for line in result.adjusted_lines if line.kind == "sueldo").amount == 482
+    fondos = next(line for line in result.adjusted_lines if line.kind == "fondos_reserva")
+    assert fondos.amount > 0
+    line_50 = next(line for line in result.adjusted_lines if line.percent == 50)
+    assert line_50.amount > 0
+    assert line_50.hours > 0
+    assert_fondos_formula(result.adjusted_lines)
+    assert income_sum_excluding_total(result.adjusted_lines) == 710.33
+    assert "Caso especial" in result.meta.note
+    assert "$150" in result.meta.note
+
 def test_other_operators_under_48h_collapse_to_50_no_bonus():
     lines = [
         IncomeLine("SUELDO", 400, "sueldo"),
@@ -179,7 +219,8 @@ def test_guido_gets_350_keeps_sueldo_and_updates_hours():
         IncomeLine("HORAS EXTRA (2.55 hrs. al 50%)", 7.84, "horas_extra_detalle", hours=2.55, percent=50),
         IncomeLine("HORAS EXTRA (84.82 hrs. al 25%)", 217.35, "horas_extra_detalle", hours=84.82, percent=25),
         IncomeLine("HORAS EXTRA (12.33 hrs. al 100%)", 50.55, "horas_extra_detalle", hours=12.33, percent=100),
-        IncomeLine("Total Ingresos", 843.50, "total"),
+        # Total alto: debe caber $350 con fondos×0.0833.
+        IncomeLine("Total Ingresos", 980.0, "total"),
     ]
     result = redistribute_overtime(lines, 48, "GUIDO BAQUE")
     bonus = next(line for line in result.adjusted_lines if line.kind == "bonificaciones")
@@ -187,14 +228,14 @@ def test_guido_gets_350_keeps_sueldo_and_updates_hours():
     sueldo = next(line for line in result.adjusted_lines if line.kind == "sueldo")
     line_50 = next((line for line in result.adjusted_lines if line.percent == 50), None)
     assert bonus.amount == 350
-    assert total.amount == 843.50
+    assert total.amount == 980.0
     assert sueldo.amount == 492.02
     assert not any(line.percent in {25, 100} for line in result.adjusted_lines)
     assert_fondos_formula(result.adjusted_lines)
     if line_50 is not None:
         assert line_50.amount > 0
         assert line_50.hours > 0
-    assert income_sum_excluding_total(result.adjusted_lines) == 843.50
+    assert income_sum_excluding_total(result.adjusted_lines) == 980.0
 
 
 def test_carlos_gets_350_and_hours_follow_amounts_under_48():
@@ -208,17 +249,15 @@ def test_carlos_gets_350_and_hours_follow_amounts_under_48():
     ]
     result = redistribute_overtime(lines, 48, "CARLOS BAQUE")
     assert result.meta.changed is True
-    assert next(line for line in result.adjusted_lines if line.kind == "bonificaciones").amount == 350
+    # Con fondos: máx ≈ $102.73 (< $350). $200 tampoco cabría.
+    assert abs(result.meta.bonus_amount - 102.73) <= 0.05
+    assert next(line for line in result.adjusted_lines if line.kind == "bonificaciones").amount == result.meta.bonus_amount
     assert next(line for line in result.adjusted_lines if line.kind == "total").amount == 644.29
     assert next(line for line in result.adjusted_lines if line.kind == "sueldo").amount == 492.02
+    assert income_sum_excluding_total(result.adjusted_lines) == 644.29
+    assert "Caso especial" in result.meta.note
+    assert_fondos_formula(result.adjusted_lines)
     assert not any(line.percent in {25, 100} for line in result.adjusted_lines)
-    # Con bono $350 el presupuesto flexible puede quedar en 0 → sin línea de extras.
-    line_50 = next((line for line in result.adjusted_lines if line.percent == 50), None)
-    if line_50 is not None:
-        assert result.meta.adjusted_hours == line_50.hours
-    else:
-        assert result.meta.adjusted_hours == 0
-    assert next(line for line in result.adjusted_lines if line.kind == "total").amount == 644.29
 
 
 def test_guaranda_horas_extra_sin_pct_moves_to_50():
@@ -331,10 +370,12 @@ def test_hourly_rates_from_sueldo_482():
     assert OVERTIME_RATE_FACTOR[100] == 2.00
 
     result = redistribute_overtime(lines, 48, "CARLOS BAQUE")
-    assert result.meta.bonus_amount == 350
+    # 627.60 − 482 = 145.60 < 350 → bono limitado.
+    assert abs(result.meta.bonus_amount - 145.60) <= 0.02
+    assert income_sum_excluding_total(result.adjusted_lines) == 627.60
     assert not any(line.percent in {25, 100} for line in result.adjusted_lines)
     line_50 = next((line for line in result.adjusted_lines if line.percent == 50), None)
-    # 627.60 - 350 - 482 = negativo → cupo flexible 0 → sin línea de extras.
+    # Cupo flexible 0 → sin línea de extras.
     if line_50 is not None:
         rate_50 = cost * 1.50
         assert abs(line_50.hours - line_50.amount / rate_50) <= 0.02

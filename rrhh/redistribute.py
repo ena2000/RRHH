@@ -10,6 +10,8 @@ DEFAULT_OVERTIME_CAP = 48.0
 TEST_BONUS_AMOUNT = 350.0
 # Resto de operarios: si pasan de 48 h extra → $250 de bonificación.
 CAP_BONUS_AMOUNT = 250.0
+# Caso especial: si $250 no cabe (sueldo/fondos), bono fijo $150 y el resto queda.
+SPECIAL_CASE_BONUS_AMOUNT = 150.0
 # Costo/hora = sueldo / 240 (ej. 482 → $2.008333).
 # 25% noche → ×1.25 (~$2.51), 50% extra → ×1.50 (~$3.01), 100% → ×2.00 (~$4.02).
 HOURS_PER_MONTH = 240.0
@@ -92,7 +94,41 @@ def _apply_bonus(
     reason: str,
 ) -> AdjustedRol:
     original_total = _total_ingresos(original_lines) or income_sum_excluding_total(original_lines)
-    bonus_amount = min(bonus_amount, original_total)
+    sueldo = sum_amounts([line.amount for line in original_lines if line.kind == "sueldo"])
+    other = sum_amounts(
+        [
+            line.amount
+            for line in original_lines
+            if line.kind
+            not in {"total", "sueldo", "bonificaciones", FONDOS_KIND, *OT_KINDS}
+        ]
+    )
+    had_fondos = any(line.kind == FONDOS_KIND for line in original_lines)
+    requested_bonus = bonus_amount
+    special_case_note = ""
+
+    # Caso especial ($250): si no caben → bono fijo $150; fondos/HE se quedan.
+    if abs(requested_bonus - CAP_BONUS_AMOUNT) < 0.01 and not _bonus_fits(
+        requested_bonus, original_total, sueldo, other, keep_fondos_formula=had_fondos
+    ):
+        bonus_amount = SPECIAL_CASE_BONUS_AMOUNT
+        special_case_note = (
+            f" Caso especial: no alcanzan ${CAP_BONUS_AMOUNT:.0f}; "
+            f"bonificación ${SPECIAL_CASE_BONUS_AMOUNT:.0f} y el resto queda en fondos/HE."
+        )
+    else:
+        max_bonus = _max_bonus_amount(
+            original_total, sueldo, other, keep_fondos_formula=had_fondos
+        )
+        bonus_amount = round2(min(bonus_amount, max_bonus, original_total))
+        if bonus_amount + 0.02 < requested_bonus:
+            special_case_note = (
+                f" Caso especial: el bono se limita a ${bonus_amount:.2f} "
+                f"(no alcanza para ${requested_bonus:.0f} sin tocar el SUELDO"
+                + (" ni romper FONDOS RESERVA" if had_fondos else "")
+                + f"; máximo ${max_bonus:.2f})."
+            )
+
     leftover = round2(original_total - bonus_amount)
 
     others = [line for line in original_lines if line.kind not in {"total", "bonificaciones"}]
@@ -141,10 +177,44 @@ def _apply_bonus(
                 f"HORAS EXTRA (sin %, el 25%) y el desglose 25/100 pasan al 50% "
                 f"({adjusted_hours:.2f} h). "
                 f"FONDOS RESERVA = (sueldo+bono+HE)×{FONDOS_RESERVA_RATE}. "
-                f"El Total Ingresos no cambia."
+                f"El Total Ingresos no cambia.{special_case_note}"
             ),
         ),
     )
+
+
+def _bonus_fits(
+    bonus: float,
+    total: float,
+    sueldo: float,
+    other: float = 0.0,
+    *,
+    keep_fondos_formula: bool,
+) -> bool:
+    return (
+        bonus
+        <= _max_bonus_amount(total, sueldo, other, keep_fondos_formula=keep_fondos_formula) + 0.02
+    )
+
+
+def _max_bonus_amount(
+    total: float,
+    sueldo: float,
+    other: float = 0.0,
+    *,
+    keep_fondos_formula: bool,
+) -> float:
+    """Tope de bono sin tocar sueldo (y sin romper fondos×0.0833 si aplica)."""
+    if keep_fondos_formula:
+        # Con HE=0: (S+B)*(1+r) + O = T  →  B = T/(1+r) - S - O/(1+r)
+        room = round2(
+            total / (1.0 + FONDOS_RESERVA_RATE)
+            - sueldo
+            - other / (1.0 + FONDOS_RESERVA_RATE)
+        )
+        return round2(max(0.0, room))
+    return round2(max(0.0, total - sueldo - other))
+
 
 
 def income_sum_excluding_total(lines: list[IncomeLine]) -> float:

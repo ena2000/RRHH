@@ -10,8 +10,6 @@ const processBtn = document.querySelector("#process")
 const errorBox = document.querySelector("#error")
 const results = document.querySelector("#results")
 const capInput = document.querySelector("#cap")
-const exportZip = document.querySelector("#export-zip")
-
 const pdfInput = document.querySelector("#file-pdf")
 const dropPdf = document.querySelector("#drop-pdf")
 const pickPdf = document.querySelector("#pick-pdf")
@@ -24,8 +22,6 @@ const extraHolidays = document.querySelector("#extra-holidays")
 const pdfBatchHint = document.querySelector("#pdf-batch-hint")
 const errorPdf = document.querySelector("#error-pdf")
 const resultsPdf = document.querySelector("#results-pdf")
-const exportAtt = document.querySelector("#export-att")
-const exportAttZip = document.querySelector("#export-att-zip")
 const exportPack = document.querySelector("#export-pack")
 const downloads = document.querySelector("#downloads")
 const readyHint = document.querySelector("#ready-hint")
@@ -360,22 +356,13 @@ function renderResults() {
   document.querySelector("#stat-count").textContent = String(batch.count)
   document.querySelector("#stat-changed").textContent = String(batch.changedCount)
   document.querySelector("#stat-bonus").textContent = money(batch.bonusTotal)
-  const exportables = batch.count - (batch.errorCount || 0)
-  if (exportables === 1) {
-    const index = batch.roles.findIndex((rol) => !rol.error)
-    exportZip.href = `/api/export/${batch.batchId}/${index}.xlsx`
-    exportZip.textContent = "Descargar rol actualizado"
-  } else {
-    exportZip.href = `/api/export/${batch.batchId}.zip`
-    exportZip.textContent = `Descargar ${exportables} roles actualizados`
-  }
   if (downloads) {
-    const ready = Boolean(batch?.batchId && attendance?.attendanceId)
+    const ready = Boolean(batch?.batchId && attendance?.attendanceId && packId)
     downloads.classList.toggle("hidden", !ready)
   }
   if (exportPack && packId) {
     exportPack.href = `/api/paquete/${packId}.zip`
-    exportPack.textContent = "Descargar ambos (ZIP)"
+    exportPack.textContent = "Descargar todo (ZIP)"
   }
 
   const list = document.querySelector("#employee-list")
@@ -460,11 +447,13 @@ function renderAttendance() {
   document.querySelector("#stat-att-ot").textContent = String(attendance.overtimeCount)
   document.querySelector("#stat-att-ok").textContent = String(attendance.matchCount)
   document.querySelector("#stat-att-bad").textContent = String(attendance.mismatchCount)
-  exportAtt.href = `/api/asistencia/${attendance.attendanceId}.xlsx`
-  exportAtt.textContent = `Descargar ${attendance.downloadName || attendance.fileName.replace(/\.pdf$/i, " MODIFICADO.xlsx")}`
-  if (exportAttZip) {
-    exportAttZip.href = `/api/asistencia/${attendance.attendanceId}/operarios.zip`
-    exportAttZip.textContent = `Un Excel por operario (${attendance.employeeCount})`
+  if (downloads) {
+    const ready = Boolean(batch?.batchId && attendance?.attendanceId && packId)
+    downloads.classList.toggle("hidden", !ready)
+  }
+  if (exportPack && packId) {
+    exportPack.href = `/api/paquete/${packId}.zip`
+    exportPack.textContent = "Descargar todo (ZIP)"
   }
   document.querySelector("#att-period").textContent =
     `${attendance.company}. ${attendance.periodLabel}. ` +

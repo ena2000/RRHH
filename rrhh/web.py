@@ -43,8 +43,14 @@ MAX_ROLES_PER_BATCH = 400
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
-    write_example_files(EJEMPLOS)
-    write_sample_asistencia(EJEMPLOS)
+    try:
+        write_example_files(EJEMPLOS)
+    except OSError:
+        logger.warning("No pude actualizar los Excel de ejemplo (archivo en uso).")
+    try:
+        write_sample_asistencia(EJEMPLOS)
+    except OSError:
+        logger.warning("No pude actualizar el PDF de ejemplo (archivo en uso).")
     yield
 
 

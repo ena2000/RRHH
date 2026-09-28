@@ -151,7 +151,6 @@ def styles():
 
 
 def th_cells(s, *labels):
-    """Encabezados de tabla en blanco sobre fondo navy (legibles)."""
     return [Paragraph(label, s["th"]) for label in labels]
 
 
@@ -191,8 +190,7 @@ def build():
     story.append(Paragraph("Instructivo: ajuste de roles y asistencia", s["title"]))
     story.append(
         Paragraph(
-            "TERMOEK TERMOENCOGIBLES Y EMPAQUES S.A. · RRHH · Cómo se modifican "
-            "las horas extra y la asistencia",
+            "TERMOEK TERMOENCOGIBLES Y EMPAQUES S.A. · RRHH · Reglas actuales del sistema",
             s["subtitle"],
         )
     )
@@ -201,20 +199,19 @@ def build():
     story.append(Paragraph("1. Qué se hace (resumen)", s["h1"]))
     story.append(
         Paragraph(
-            "Se toma el <b>Excel original del rol</b> de cada operario. Se deja fijo el "
-            "<b>SUELDO</b> y el <b>Total Ingresos</b>. Según el caso se agrega una "
-            "<b>BONIFICACIÓN</b>. Todo el dinero de horas extra (línea HORAS EXTRA sin %, "
-            "25%, 50% y 100%) se concentra <b>solo al 50%</b>, recalculando las horas "
-            "para que el monto en dólares no cambie. Luego se ajusta el "
-            "<b>PDF de asistencia</b> para que las marcaciones cuadren con ese rol.",
+            "Se toma el <b>Excel original del rol</b>. Quedan fijos el <b>SUELDO</b> y el "
+            "<b>Total Ingresos</b>. Según el caso se agrega <b>BONIFICACIÓN</b> ($350 o $250). "
+            "Todo el dinero de horas extra (HORAS EXTRA sin %, 25%, 50% y 100%) pasa "
+            "<b>solo al 50%</b>, recalculando las horas. "
+            "Si el original trae <b>FONDOS RESERVA</b>, se recalcula; si no, <b>no se inventa</b>. "
+            "Luego se ajusta la <b>asistencia</b> para cuadrar con ese rol.",
             s["body"],
         )
     )
     story.append(
         Paragraph(
-            "<b>Hay 3 casos de uso:</b> (1) bono <b>$350</b>, (2) bono <b>$250</b>, "
-            "(3) <b>sin bonificación ni horas extra</b>. "
-            "Siempre: sueldo fijo y Total Ingresos fijo.",
+            "<b>3 casos:</b> (1) bono <b>$350</b> · (2) bono <b>$250</b> · "
+            "(3) <b>sin bonificación ni horas extra</b>.",
             s["note"],
         )
     )
@@ -230,10 +227,7 @@ def build():
                         "Carlos Baque, Guido Baque, Héctor Baque o Alexis Guaranda",
                         s["cell"],
                     ),
-                    Paragraph(
-                        "Bono $350. Extras (si hay) solo al 50%. Total igual.",
-                        s["cell"],
-                    ),
+                    Paragraph("Bono $350. Extras solo al 50%. Total igual.", s["cell"]),
                 ],
                 [
                     Paragraph("<b>2 · $250</b>", s["cell_b"]),
@@ -241,20 +235,13 @@ def build():
                         "Cualquier otro con <b>más de 48 h</b> extra originales",
                         s["cell"],
                     ),
-                    Paragraph(
-                        "Bono $250. Extras solo al 50%. Total igual.",
-                        s["cell"],
-                    ),
+                    Paragraph("Bono $250. Extras solo al 50%. Total igual.", s["cell"]),
                 ],
                 [
                     Paragraph("<b>3 · Sin nada</b>", s["cell_b"]),
+                    Paragraph("No es de los 4 y <b>no tiene horas extra</b>", s["cell"]),
                     Paragraph(
-                        "No es de los 4, y <b>no tiene horas extra</b> (ni bono nuevo)",
-                        s["cell"],
-                    ),
-                    Paragraph(
-                        "Rol casi igual (sueldo / total). "
-                        "Asistencia: jornada normal 8 h ~08:30–17:10.",
+                        "Rol casi igual. Asistencia: 8 h ~08:30–17:10.",
                         s["cell"],
                     ),
                 ],
@@ -265,56 +252,38 @@ def build():
     story.append(Spacer(1, 3 * mm))
     story.append(
         Paragraph(
-            "<b>Nota:</b> si no es de los 4, tiene extras pero <b>no llega a 48 h</b>: "
-            "tampoco hay bono nuevo; el dinero de extras igual pasa solo al 50% "
-            "(ejemplo Panta más abajo). Las líneas en $0 o 0 h se eliminan.",
+            "<b>Nota:</b> si no es de los 4, tiene extras pero <b>&lt; 48 h</b>: "
+            "sin bono nuevo; extras igual solo al 50% (ej. Panta). "
+            "Líneas en $0 o 0 h se eliminan.",
             s["note"],
         )
     )
 
-    story.append(Paragraph("3. Fórmulas de tarifa", s["h1"]))
+    story.append(Paragraph("3. Fórmulas", s["h1"]))
     story.append(Paragraph("Costo hora base = SUELDO ÷ 240", s["formula"]))
     story.append(Paragraph("Tarifa 50%      = costo hora × 1,50", s["formula"]))
+    story.append(Paragraph("Horas al 50%    = Monto extras ÷ Tarifa 50%", s["formula"]))
     story.append(
         Paragraph(
-            "Ejemplo con sueldo <b>$482</b>: costo hora = 482 ÷ 240 = <b>$2,0083/h</b>; "
-            "tarifa 50% = 2,0083 × 1,50 = <b>$3,0125/h</b>.",
-            s["body"],
-        )
-    )
-
-    story.append(Paragraph("4. Cómo se recalculan las horas al 50% (casos 1 y 2, o extras sin bono)", s["h1"]))
-    story.append(
-        Paragraph(
-            "Monto extras = suma de montos de extras originales<br/>"
-            "(HORAS EXTRA sin % + 25% + 50% + 100%)",
+            "FONDOS RESERVA = (SUELDO + BONIFICACIONES + HORAS EXTRA) × 0.0833<br/>"
+            "Solo si el rol original ya traía FONDOS RESERVA. Si no aparece, no se agrega.",
             s["formula"],
         )
     )
-    story.append(Paragraph("Horas al 50% = Monto extras ÷ Tarifa 50%", s["formula"]))
     story.append(
         Paragraph(
-            "Si hay bono: el presupuesto que queda es "
-            "<b>Total Ingresos − Bono − Sueldo</b> (fondos/extras). "
-            "Ese dinero de extras también termina solo al 50%.",
+            "Con bono, el dinero que queda es Total − Bono − Sueldo (fondos/extras). "
+            "Como el bono sale de las extras, sueldo+bono+HE ≈ la base anterior → "
+            "el fondo queda <b>casi igual</b> (± centavos por redondeo a 2 decimales). "
+            "El Total Ingresos no cambia.",
             s["body"],
         )
     )
-    story.append(
-        Paragraph(
-            "Por qué pueden subir las horas: el mismo dinero, pagado solo al 50% "
-            "(más barato por hora que el 100%), necesita más horas para no cambiar el total.",
-            s["note"],
-        )
-    )
 
-    # —— CASO 1 ——
-    story.append(Paragraph("5. Caso 1 · Bono $350 — Alexis Guaranda", s["h1"]))
+    story.append(Paragraph("4. Caso 1 · Bono $350 — Alexis Guaranda", s["h1"]))
     story.append(
         Paragraph(
-            "Es uno de los 4 de prueba → siempre <b>$350</b> en BONIFICACIONES. "
-            "Sueldo y Total Ingresos fijos. La línea <b>HORAS EXTRA</b> (sin %, el 25%) "
-            "y el 100% pasan al 50%.",
+            "Uno de los 4 → siempre <b>$350</b>. Sin fondos en el original → no se inventan.",
             s["body"],
         )
     )
@@ -325,7 +294,7 @@ def build():
                 th_cells(s, "Concepto", "Horas", "Valor"),
                 [Paragraph("SUELDO", s["cell"]), Paragraph("—", s["cell"]), Paragraph("$492,02", s["cell"])],
                 [
-                    Paragraph("HORAS EXTRA (sin %, = 25%)", s["cell"]),
+                    Paragraph("HORAS EXTRA (sin %)", s["cell"]),
                     Paragraph("—", s["cell"]),
                     Paragraph("$49,92", s["cell"]),
                 ],
@@ -348,19 +317,10 @@ def build():
             [8 * cm, 3.5 * cm, 4.5 * cm],
         )
     )
-    story.append(Spacer(1, 3 * mm))
-    story.append(Paragraph("Presupuesto tras el bono:", s["body"]))
+    story.append(Spacer(1, 2 * mm))
     story.append(
         Paragraph(
-            "Queda para extras = Total − Bono − Sueldo<br/>"
-            "                 = 980,65 − 350 − 492,02 = <b>$138,63</b>",
-            s["formula"],
-        )
-    )
-    story.append(
-        Paragraph(
-            "Tarifa 50% = 492,02 ÷ 240 × 1,50 ≈ $3,0751/h<br/>"
-            "Horas 50%  = 138,63 ÷ 3,0751 ≈ <b>45,08 h</b>",
+            "Queda = 980,65 − 350 − 492,02 = <b>$138,63</b> al 50% → ≈ <b>45,08 h</b>",
             s["formula"],
         )
     )
@@ -389,20 +349,11 @@ def build():
             [8 * cm, 3.5 * cm, 4.5 * cm],
         )
     )
-    story.append(
-        Paragraph(
-            "HORAS EXTRA sin % y el 100% quedan en $0 y se quitan del rol. "
-            "La asistencia se arma para coincidir con esas <b>45,08 h</b> al 50%.",
-            s["note"],
-        )
-    )
 
-    # —— CASO 2 ——
-    story.append(Paragraph("6. Caso 2 · Bono $250 — operario &gt; 48 h (ej. Muñoz)", s["h1"]))
+    story.append(Paragraph("5. Caso 2 · Bono $250 — &gt; 48 h (ej. Muñoz)", s["h1"]))
     story.append(
         Paragraph(
-            "No es de los 4, pero supera <b>48 h</b> extra → <b>$250</b> en BONIFICACIONES. "
-            "Misma lógica: sueldo y total fijos; extras solo al 50%.",
+            "No es de los 4, supera <b>48 h</b> → <b>$250</b>. Sin fondos en original → no se agregan.",
             s["body"],
         )
     )
@@ -436,24 +387,10 @@ def build():
             [8 * cm, 3.5 * cm, 4.5 * cm],
         )
     )
-    story.append(Spacer(1, 3 * mm))
+    story.append(Spacer(1, 2 * mm))
     story.append(
         Paragraph(
-            "Horas extra originales: 54 + 44,50 = <b>98,50 h</b> (&gt; 48 → bono $250).",
-            s["body"],
-        )
-    )
-    story.append(
-        Paragraph(
-            "Queda para extras = Total − Bono − Sueldo<br/>"
-            "                 = 866,67 − 250 − 500 = <b>$116,67</b>",
-            s["formula"],
-        )
-    )
-    story.append(
-        Paragraph(
-            "Tarifa 50% = 500 ÷ 240 × 1,50 = $3,125/h<br/>"
-            "Horas 50%  = 116,67 ÷ 3,125 = <b>37,33 h</b>",
+            "98,50 h &gt; 48 → bono $250. Queda = 866,67 − 250 − 500 = <b>$116,67</b> → <b>37,33 h</b> al 50%",
             s["formula"],
         )
     )
@@ -482,101 +419,66 @@ def build():
             [8 * cm, 3.5 * cm, 4.5 * cm],
         )
     )
+
+    story.append(Paragraph("6. Cuando el original sí trae FONDOS RESERVA", s["h1"]))
     story.append(
         Paragraph(
-            "HORAS EXTRA sin % y el 100% quedan en $0 y se quitan del Excel ajustado. "
-            "La asistencia se arma para coincidir con esas <b>37,33 h</b> al 50%.",
-            s["note"],
+            "Ejemplo con bono $250: el fondo se recalcula con × <b>0.0833</b> y suele "
+            "quedar casi igual al original (el bono se toma de las extras).",
+            s["body"],
+        )
+    )
+    story.append(
+        table(
+            [
+                th_cells(s, "Concepto", "Original", "Ajustado"),
+                [
+                    Paragraph("SUELDO", s["cell"]),
+                    Paragraph("$482,00", s["cell"]),
+                    Paragraph("$482,00", s["cell"]),
+                ],
+                [
+                    Paragraph("FONDOS RESERVA", s["cell"]),
+                    Paragraph("$72,61", s["cell"]),
+                    Paragraph("~$72,61 (× 0.0833)", s["cell"]),
+                ],
+                [
+                    Paragraph("HORAS EXTRA", s["cell"]),
+                    Paragraph("50% + 100%", s["cell"]),
+                    Paragraph("solo 50%", s["cell"]),
+                ],
+                [
+                    Paragraph("BONIFICACIONES", s["cell"]),
+                    Paragraph("—", s["cell"]),
+                    Paragraph("<b>$250,00</b>", s["cell_b"]),
+                ],
+                [
+                    Paragraph("<b>Total Ingresos</b>", s["cell_b"]),
+                    Paragraph("<b>$944,23</b>", s["cell_b"]),
+                    Paragraph("<b>$944,23</b> (igual)", s["cell_b"]),
+                ],
+            ],
+            [5.5 * cm, 5.5 * cm, 6 * cm],
         )
     )
 
-    # —— CASO 3 ——
     story.append(Paragraph("7. Caso 3 · Sin bonificación ni horas extra", s["h1"]))
     story.append(
         Paragraph(
-            "Operario que <b>no</b> es de los 4, <b>no</b> tiene líneas de horas extra "
-            "y por tanto <b>no</b> recibe bono nuevo. El rol de ingresos queda esencialmente "
-            "igual (sueldo + lo que ya tuviera, sin HE).",
+            "Sin HE → sin bono nuevo. Rol igual. Asistencia: <b>8 h</b>, entrada ~08:30, "
+            "salida ~17:10, comida <b>12:00–14:00</b>. Sin fin de semana ni feriado.",
             s["body"],
-        )
-    )
-    story.append(Paragraph("Original = Ajustado", s["caption"]))
-    story.append(
-        table(
-            [
-                th_cells(s, "Concepto", "Valor"),
-                [Paragraph("SUELDO", s["cell"]), Paragraph("$480,00", s["cell"])],
-                [
-                    Paragraph("<b>Total Ingresos</b>", s["cell_b"]),
-                    Paragraph("<b>$480,00</b>", s["cell_b"]),
-                ],
-            ],
-            [10 * cm, 6 * cm],
-        )
-    )
-    story.append(Spacer(1, 2 * mm))
-    story.append(
-        Paragraph(
-            "<b>En asistencia:</b> como no hay extras que cuadrar, se deja jornada normal "
-            "<b>8 h</b> en días laborables: entrada ~<b>08:30</b> (07:50 / 08:05 / 08:15), "
-            "salida ~<b>17:04–17:14</b>, con comida en Eventos. "
-            "Sin sábado, domingo ni feriado. <b>Turno noche = No</b> "
-            "(se corrigen marcaciones incompletas o “noche” por olvido de marca).",
-            s["body"],
-        )
-    )
-    story.append(
-        Paragraph(
-            "Ejemplos típicos en el PDF: personas que aparecen con turnos noche y 25% "
-            "pero no ganan HE en el rol → se normalizan a estas 8 h de oficina.",
-            s["note"],
         )
     )
 
-    # —— Variante sin bono pero con extras ——
-    story.append(Paragraph("8. Variante: sin bono, pero sí tiene extras (&lt; 48 h) — Panta", s["h1"]))
+    story.append(Paragraph("8. Variante: sin bono, con extras &lt; 48 h — Panta", s["h1"]))
     story.append(
         Paragraph(
-            "No es Caso 3 (porque sí hay HE). No llega a 48 h → <b>sin bono</b>, "
-            "pero el dinero de extras igual pasa <b>solo al 50%</b>.",
+            "34,37 h &lt; 48 → sin bono. $121,21 solo al 50% → <b>40,24 h</b>. "
+            "Total $603,21 igual. Sin fondos en original → no se agregan.",
             s["body"],
         )
     )
-    story.append(Paragraph("Original", s["caption"]))
-    story.append(
-        table(
-            [
-                th_cells(s, "Concepto", "Horas", "Valor"),
-                [Paragraph("SUELDO", s["cell"]), Paragraph("—", s["cell"]), Paragraph("$482,00", s["cell"])],
-                [
-                    Paragraph("HORAS EXTRA 50%", s["cell"]),
-                    Paragraph("16,77", s["cell"]),
-                    Paragraph("$50,52", s["cell"]),
-                ],
-                [
-                    Paragraph("HORAS EXTRA 100%", s["cell"]),
-                    Paragraph("17,60", s["cell"]),
-                    Paragraph("$70,69", s["cell"]),
-                ],
-                [
-                    Paragraph("<b>Total Ingresos</b>", s["cell_b"]),
-                    Paragraph("", s["cell"]),
-                    Paragraph("<b>$603,21</b>", s["cell_b"]),
-                ],
-            ],
-            [8 * cm, 3.5 * cm, 4.5 * cm],
-        )
-    )
-    story.append(Spacer(1, 3 * mm))
-    story.append(
-        Paragraph(
-            "Extras: 16,77 + 17,60 = <b>34,37 h</b> (&lt; 48 → sin bono).",
-            s["body"],
-        )
-    )
-    story.append(Paragraph("Monto extras = 50,52 + 70,69 = $121,21", s["formula"]))
-    story.append(Paragraph("Tarifa 50%   = 482 ÷ 240 × 1,50 = $3,0125/h", s["formula"]))
-    story.append(Paragraph("Horas 50%    = 121,21 ÷ 3,0125 ≈ 40,24 h", s["formula"]))
     story.append(Paragraph("Ajustado", s["caption"]))
     story.append(
         table(
@@ -597,34 +499,32 @@ def build():
             [8 * cm, 3.5 * cm, 4.5 * cm],
         )
     )
-    story.append(
-        Paragraph(
-            "Sin línea BONIFICACIONES. El 100% se elimina ($0).",
-            s["note"],
-        )
-    )
 
-    story.append(Paragraph("9. Ajuste de asistencia (todos los casos)", s["h1"]))
-    bullets = [
-        "Con extras del rol (casos 1, 2 o variante Panta): repartir solo el <b>50%</b> en laborables ~06:00–19:00.",
-        "<b>Sin</b> jornada en sábado, domingo ni feriados.",
-        "Entrada variable + comida ~20–30 min en Eventos (±2–5 min).",
-        "Caso 3 (sin HE): jornada <b>8 h</b> ~08:30–17:10, sin extras, Turno noche = No.",
-        "Sesiones y Eventos deben coincidir.",
-    ]
-    for item in bullets:
+    story.append(Paragraph("9. Ajuste de asistencia", s["h1"]))
+    for item in [
+        "Extras del rol (solo 50%) en días <b>laborables</b> ~06:00–19:00.",
+        "<b>Sin</b> sábado, domingo ni feriados oficiales.",
+        "<b>Feriados extra:</b> en la app (ej. 15/08/2026, 16/08/2026) se quitan del reporte "
+        "y las HE se reparten en los demás días.",
+        "Comida solo entre <b>12:00 y 14:00</b> (25 / 30 / 35 min), aunque la entrada sea a las 10:00.",
+        "Sin HE: jornada 8 h ~08:30–17:10; Turno noche = No.",
+        "Eventos: Entrada → Salida comida → Entrada → Salida (cuadra con Sesiones).",
+    ]:
         story.append(Paragraph(f"• {item}", s["bullet"]))
         story.append(Spacer(1, 1.5 * mm))
 
-    story.append(Paragraph("10. Cómo usarlo en la aplicación", s["h1"]))
-    steps = [
-        "Abrir la app RRHH y subir los Excel de roles (originales).",
-        "Subir el PDF de asistencia del periodo.",
-        "Procesar: se generan roles ajustados + asistencia modificada.",
-        "Revisar columna <b>Ajustado</b> (no el Original) y descargar el ZIP / Excel.",
-        "Si no ves cambios: Ctrl+F5 y volver a procesar.",
-    ]
-    for i, step in enumerate(steps, 1):
+    story.append(Paragraph("10. Cómo usarlo", s["h1"]))
+    for i, step in enumerate(
+        [
+            "Subir los Excel de roles (originales).",
+            "Subir el PDF de asistencia; opcional: feriados extra.",
+            "Procesar → roles ajustados + asistencia modificada.",
+            "Revisar columna <b>Ajustado</b> y descargar ZIP / Excel.",
+            "Si no ves cambios: Ctrl+F5 y volver a procesar.",
+            "Misma Wi‑Fi: http://IP-DE-ESTE-PC:43126 (servidor --host 0.0.0.0).",
+        ],
+        1,
+    ):
         story.append(Paragraph(f"<b>{i}.</b> {step}", s["bullet"]))
         story.append(Spacer(1, 1.5 * mm))
 
@@ -632,7 +532,8 @@ def build():
     story.append(HRFlowable(width="100%", thickness=0.6, color=LINE, spaceAfter=6))
     story.append(
         Paragraph(
-            "Documento interno RRHH · 3 casos: $350 · $250 · sin bonificación ni horas extra.",
+            "Documento interno RRHH · $350 / $250 / sin HE · Fondos ×0.0833 "
+            "(solo si ya existían) · Comida 12:00–14:00 · Feriados extra.",
             s["footer"],
         )
     )

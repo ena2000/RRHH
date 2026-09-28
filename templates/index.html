@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>RRHH — Rol y asistencia</title>
-    <link rel="stylesheet" href="/static/app.css?v=7" />
+    <link rel="stylesheet" href="/static/app.css?v=8" />
   </head>
   <body>
     <div class="wrap">
       <header>
-        <p class="eyebrow">Roles de pago · Asistencia · RRHH</p>
+        <p class="eyebrow">RRHH · Red local</p>
         <p class="download-zip">
           <a class="btn btn-export" href="/static/RRHH-prueba-4-operarios.zip" download>
             Descargar ZIP del proyecto
@@ -17,26 +17,11 @@
         </p>
         <div class="hero">
           <div>
-            <h1>Primero el rol original, después la asistencia de todos</h1>
+            <h1>Ajuste de rol y asistencia</h1>
             <p class="lede">
-              1. Se lee el <strong>Excel original del operario</strong>.
-              <strong>Carlos Baque, Guido Baque, Héctor Baque y Alexis Guaranda</strong>
-              reciben <strong>$350 en BONIFICACIONES</strong>.
-              Los demás, si pasan de <strong>48 h extra</strong>, reciben
-              <strong>$250</strong>.
-              El resto del dinero se toma de <strong>fondos / horas extra</strong>.
-              Solo el <strong>sueldo</strong> queda fijo.
-              En <strong>todos</strong> (también con menos de 48 h) la línea
-              <strong>HORAS EXTRA</strong> (sin %, el 25%) y el desglose 25/100
-              pasan al <strong>50%</strong>.
-              <strong>FONDOS RESERVA</strong> = (sueldo + bono + HE) × 0.0833.
-              El Total Ingresos no cambia.
-              En asistencia no hay jornada en fines de semana ni feriados
-              (puedes agregar feriados extra); comida solo entre <strong>12:00 y 14:00</strong>.
-              2. Se lee el <strong>PDF de asistencia de todos</strong>, se pasa a Excel
-              y a esos operarios se les cambian las horas para que
-              <strong>coincidan con el rol ya modificado</strong>.
-              Al final bajas el rol actualizado y la asistencia.
+              Bono <strong>$350</strong> (Carlos, Guido, Héctor Baque, Alexis Guaranda)
+              o <strong>$250</strong> si pasa de 48&nbsp;h extra. Todas las HE van al
+              <strong>50%</strong>. Fondos ×0.0833 solo si ya venían. Total igual.
             </p>
           </div>
           <label class="cap hidden" aria-hidden="true">
@@ -53,8 +38,7 @@
             <div class="drop-icon">+</div>
             <h2>Rol original del operario</h2>
             <p>
-              El Excel de nómina, como salió. Sirve <code>.xls</code> y <code>.xlsx</code>.
-              Puedes cargar uno o varios.
+              Excel de nómina (<code>.xls</code> / <code>.xlsx</code>). Uno o varios.
             </p>
             <div class="actions">
               <label class="btn" for="file">Elegir rol</label>
@@ -77,8 +61,8 @@
             <div class="drop-icon">+</div>
             <h2>Asistencia de todos</h2>
             <p>
-              El PDF del reloj, por ejemplo <code>ASISTENCIA AGOSTO 2026.pdf</code>.
-              Sale a Excel y se le cambian las horas solo al operario del rol.
+              PDF del reloj. Sale a Excel; solo se ajustan las horas de quienes
+              tengan rol cargado.
             </p>
             <div class="actions">
               <label class="btn" for="file-pdf">Elegir PDF</label>
@@ -116,16 +100,15 @@
       <p id="error-pdf" class="error hidden"></p>
 
       <section id="downloads" class="export-bar hidden">
-        <p>
-          Ya puedes bajar el <strong>rol actualizado</strong> y la
-          <strong>asistencia en Excel</strong> con las horas de ese operario
-          iguales al rol modificado.
-        </p>
+        <div>
+          <p>Listo: rol actualizado + asistencia en un solo ZIP.</p>
+          <p class="ojo">
+            <strong>OJO:</strong> si agregas solo un rol, solo ese operario
+            se cambia en la asistencia. El resto queda como estaba.
+          </p>
+        </div>
         <div class="actions">
-          <a id="export-zip" class="btn btn-export" href="#">Descargar rol actualizado</a>
-          <a id="export-att" class="btn btn-export" href="#">Descargar asistencia</a>
-          <a id="export-pack" class="btn" href="#">Descargar ambos (ZIP)</a>
-          <a id="export-att-zip" class="btn btn-ghost" href="#">Un Excel por operario</a>
+          <a id="export-pack" class="btn btn-export" href="#">Descargar todo (ZIP)</a>
         </div>
       </section>
 
@@ -183,8 +166,8 @@
       </section>
     </div>
     <footer>
-      Los archivos se procesan en este equipo. El rol actualizado y la asistencia se quedan en tu PC.
+      Red local: este PC y otros en la misma Wi‑Fi · puerto 43126 · archivos solo en tu equipo.
     </footer>
-    <script src="/static/app.js?v=11"></script>
+    <script src="/static/app.js?v=12"></script>
   </body>
 </html>

@@ -1,8 +1,16 @@
 from __future__ import annotations
 
+import math
+from calendar import monthrange
 from datetime import date, datetime, timedelta, time
 
-from rrhh.asistencia import AttendanceDay, AttendanceEmployee, AttendanceEvent, AttendanceReport
+from rrhh.asistencia import (
+    AttendanceDay,
+    AttendanceEmployee,
+    AttendanceEvent,
+    AttendanceReport,
+    weekday_name,
+)
 from rrhh.feriados import ecuador_holidays, is_rest_day
 from rrhh.models import ProcessedRol
 from rrhh.money import round2
@@ -13,6 +21,8 @@ from rrhh.redistribute import DEFAULT_OVERTIME_CAP
 BASE_REGULAR_HOURS = 8.0
 DAY_WINDOW_START = time(6, 0)
 DAY_WINDOW_END = time(19, 0)
+# Si hace falta para igualar el rol, la salida puede pasar de las 19:00.
+DAY_WINDOW_END_EXTENDED = time(22, 0)
 ENTRY_EARLIEST = time(5, 45)
 ENTRY_LATEST = time(6, 20)
 OFFICE_ENTRY = time(8, 30)
@@ -26,8 +36,10 @@ LUNCH_MINUTES_OPTIONS = (25, 30, 35)
 LUNCH_WINDOW_START = time(12, 0)
 LUNCH_WINDOW_END = time(14, 0)
 PUNCH_JITTER_MINUTES = (-5, -3, -2, 0, 2, 3, 5)
-MAX_DAY_SPAN_HOURS = 13.0  # ~06:00 → 19:00
-MAX_EXTRA_PER_DAY = round2(MAX_DAY_SPAN_HOURS - BASE_REGULAR_HOURS)  # 5 h
+MAX_DAY_SPAN_HOURS = 13.0  # preferido ~06:00 → 19:00
+MAX_EXTRA_PER_DAY = round2(MAX_DAY_SPAN_HOURS - BASE_REGULAR_HOURS)  # 5 h preferido
+# Tope duro por día si hay pocos laborables (sigue igualando el rol).
+HARD_MAX_EXTRA_PER_DAY = 10.0
 MAX_HUMAN_SHIFT_HOURS = MAX_DAY_SPAN_HOURS
 EARLY_ENTRY = DAY_WINDOW_START
 EARLIER_ENTRY = ENTRY_EARLIEST
@@ -121,29 +133,18 @@ def apply_target_hours(
 ) -> None:
     """
     - Ordinarias = 8 h.
-    - Con extras: 50% solo laborables ~06:00–19:00.
+    - Con extras: 50% solo laborables ~06:00–19:00 (preferido).
+    - Las HE de asistencia SIEMPRE igualan el rol (para todos).
+    - Si faltan días, se agregan laborables del mes; si aún no caben, sube el tope/día.
     - Sin extras: jornada oficina ~08:30–17:10 (olvido de marca / sin HE).
     - Fines de semana / feriados: sin marcaciones.
     """
     holidays = holidays or set()
-    complete = [day for day in employee.days if day.clock_in and day.clock_out]
-    if not complete:
-        for day in employee.days:
-            if day.clock_in and not day.clock_out:
-                day.clock_out = day.clock_in + timedelta(hours=BASE_REGULAR_HOURS)
-        complete = [day for day in employee.days if day.clock_in and day.clock_out]
-    if not complete:
-        return
-
-    workdays = [day for day in complete if _is_workday(day, holidays)]
-    rest_days = [day for day in complete if day not in workdays]
-
     for day in employee.days:
-        day.extra_50 = 0.0
-        day.extra_25 = 0.0
-        day.extra_100 = 0.0
+        if day.clock_in and not day.clock_out:
+            day.clock_out = day.clock_in + timedelta(hours=BASE_REGULAR_HOURS)
 
-    remaining = {id(day): MAX_EXTRA_PER_DAY for day in workdays}
+    _dedupe_days_by_date(employee)
 
     # Todo el cupo del rol (50/25/100) se programa solo como 50%.
     wanted_50 = round2(
@@ -153,20 +154,35 @@ def apply_target_hours(
     )
     schedule = SCHEDULE_EARLY if wanted_50 > 0.02 else SCHEDULE_OFFICE
 
+    if wanted_50 > 0.02:
+        _ensure_workdays_for_overtime(employee, wanted_50, holidays)
+
+    stamped = [day for day in employee.days if day.clock_in and day.clock_out]
+    # Con HE: también cuentan laborables sintetizados (aún sin marca).
+    candidates = employee.days if wanted_50 > 0.02 else stamped
+    if not candidates and not stamped:
+        return
+
+    workdays = [day for day in candidates if _is_workday(day, holidays)]
+    workday_ids = {id(day) for day in workdays}
+
+    for day in employee.days:
+        day.extra_50 = 0.0
+        day.extra_25 = 0.0
+        day.extra_100 = 0.0
+
     if wanted_50 > 0 and workdays:
-        assigned = _distribute_capped(workdays, "extra_50", wanted_50, remaining)
-        leftover = round2(wanted_50 - assigned)
-        if leftover > 0.02:
-            for day in workdays:
-                room = round2(MAX_EXTRA_PER_DAY - day.extra_50)
-                if room > 0:
-                    remaining[id(day)] = round2(max(remaining.get(id(day), 0), room))
-            _distribute_capped(workdays, "extra_50", leftover, remaining)
+        _assign_overtime_exact(workdays, wanted_50)
 
     for day in workdays:
         extras = round2(day.extra_50)
-        needed = round2(min(MAX_DAY_SPAN_HOURS, BASE_REGULAR_HOURS + extras))
-        _reshape_within_day_window(day, needed, schedule=schedule)
+        needed = round2(BASE_REGULAR_HOURS + extras) if extras > 0 else BASE_REGULAR_HOURS
+        _reshape_within_day_window(
+            day,
+            needed,
+            schedule=schedule,
+            allow_extend=extras > MAX_EXTRA_PER_DAY + 0.02,
+        )
         span = day_clock_span_hours(day)
         # Sin extras: Horas total = 8 h pagadas (almuerzo no suma a "Horas total").
         if extras <= 0:
@@ -175,20 +191,45 @@ def apply_target_hours(
             day.regular_hours = round2(max(0.0, span - extras))
         _refresh_day_note(day)
 
-    # Fin de semana / feriado: no se programan (sin marcaciones).
-    for day in rest_days:
-        day.clock_in = None
-        day.clock_out = None
-        day.regular_hours = 0.0
-        day.extra_50 = 0.0
-        day.extra_25 = 0.0
-        day.extra_100 = 0.0
-        day.note = "Ajustado al rol · sin jornada (fin de semana/feriado)"
-
+    # Fin de semana / feriado u otros no laborables: sin marcaciones.
     for day in employee.days:
-        if day not in complete and day not in rest_days:
+        if id(day) in workday_ids:
+            continue
+        if day.clock_in or day.clock_out or not _is_workday(day, holidays):
+            day.clock_in = None
+            day.clock_out = None
             day.regular_hours = 0.0
-            _refresh_day_note(day)
+            day.extra_50 = 0.0
+            day.extra_25 = 0.0
+            day.extra_100 = 0.0
+            if not _is_workday(day, holidays):
+                day.note = "Ajustado al rol · sin jornada (fin de semana/feriado)"
+            else:
+                day.note = day.note or "Sin jornada"
+
+
+
+def _dedupe_days_by_date(employee: AttendanceEmployee) -> None:
+    """Una sola fila por fecha (evita dobles del PDF o del armado)."""
+    best: dict[date, AttendanceDay] = {}
+    order: list[date] = []
+    for day in employee.days:
+        if not day.day:
+            continue
+        prev = best.get(day.day)
+        if prev is None:
+            best[day.day] = day
+            order.append(day.day)
+            continue
+        # Preferir el que tenga entrada/salida; si ambos, el de mayor span.
+        prev_ok = bool(prev.clock_in and prev.clock_out)
+        cur_ok = bool(day.clock_in and day.clock_out)
+        if cur_ok and not prev_ok:
+            best[day.day] = day
+        elif cur_ok and prev_ok:
+            if day_clock_span_hours(day) > day_clock_span_hours(prev):
+                best[day.day] = day
+    employee.days = [best[d] for d in order]
 
 
 def _is_workday(day: AttendanceDay, holidays: set[date]) -> bool:
@@ -199,16 +240,104 @@ def _is_workday(day: AttendanceDay, holidays: set[date]) -> bool:
     return True
 
 
+def _assign_overtime_exact(workdays: list[AttendanceDay], wanted_50: float) -> None:
+    """Reparte todas las HE del rol; si no caben al tope preferido, sube el cupo/día."""
+    if not workdays or wanted_50 <= 0:
+        return
+    n = len(workdays)
+    preferred_cap = MAX_EXTRA_PER_DAY
+    if round2(n * preferred_cap) + 0.02 < wanted_50:
+        # Sube el tope lo justo para que quepa todo (igualar rol).
+        preferred_cap = round2(max(MAX_EXTRA_PER_DAY, wanted_50 / n))
+        preferred_cap = round2(min(HARD_MAX_EXTRA_PER_DAY, preferred_cap + 0.01))
+
+    remaining = {id(day): preferred_cap for day in workdays}
+    assigned = _distribute_capped(workdays, "extra_50", wanted_50, remaining)
+    leftover = round2(wanted_50 - assigned)
+    if leftover <= 0.02:
+        return
+
+    # Último recurso: repartir el sobrante aunque pase el tope preferido.
+    bump = round2((leftover / n) + 0.01)
+    for day in workdays:
+        remaining[id(day)] = round2(remaining.get(id(day), 0.0) + bump)
+    assigned2 = _distribute_capped(workdays, "extra_50", leftover, remaining)
+    leftover2 = round2(leftover - assigned2)
+    if leftover2 <= 0.02:
+        return
+    # Centavos/residuo al primer día con hueco o al primero.
+    target = workdays[0]
+    for day in workdays:
+        if day.extra_50 < HARD_MAX_EXTRA_PER_DAY:
+            target = day
+            break
+    target.extra_50 = round2(target.extra_50 + leftover2)
+
+
+def _ensure_workdays_for_overtime(
+    employee: AttendanceEmployee,
+    wanted_50: float,
+    holidays: set[date],
+) -> None:
+    """Agrega laborables del mes hasta poder colocar las HE (tope preferido 5 h/día)."""
+    if wanted_50 <= 0:
+        return
+    existing = {day.day for day in employee.days if day.day}
+    if not existing:
+        return
+
+    months = {(d.year, d.month) for d in existing}
+    needed_days = max(1, int(math.ceil(wanted_50 / MAX_EXTRA_PER_DAY - 1e-9)))
+
+    current_workdays = [
+        day for day in employee.days if day.day and _is_workday(day, holidays)
+    ]
+    if len(current_workdays) >= needed_days:
+        return
+
+    candidates: list[date] = []
+    for year, month in sorted(months):
+        _, last = monthrange(year, month)
+        for day_num in range(1, last + 1):
+            d = date(year, month, day_num)
+            if d in existing:
+                continue
+            if is_rest_day(d, holidays):
+                continue
+            candidates.append(d)
+
+    for d in candidates:
+        if len([day for day in employee.days if day.day and _is_workday(day, holidays)]) >= needed_days:
+            break
+        employee.days.append(
+            AttendanceDay(
+                day=d,
+                weekday=weekday_name(d),
+                clock_in=None,
+                clock_out=None,
+                note="Jornada agregada para igualar HE del rol",
+            )
+        )
+    employee.days.sort(key=lambda item: item.day or date.min)
+
+
 def _reshape_within_day_window(
     day: AttendanceDay,
     needed_hours: float,
     *,
     schedule: str = SCHEDULE_EARLY,
+    allow_extend: bool = False,
 ) -> None:
     """Inicio/Fin el mismo día; entrada irregular; el reloj incluye almuerzo (~20–30 min)."""
     if not day.day:
         return
-    paid = max(BASE_REGULAR_HOURS, min(needed_hours, MAX_DAY_SPAN_HOURS))
+    # Con HE altas (para igualar rol) no se recorta el tramo pagado.
+    if schedule == SCHEDULE_OFFICE:
+        paid = max(BASE_REGULAR_HOURS, min(needed_hours, MAX_DAY_SPAN_HOURS))
+    elif allow_extend:
+        paid = max(BASE_REGULAR_HOURS, needed_hours)
+    else:
+        paid = max(BASE_REGULAR_HOURS, min(needed_hours, MAX_DAY_SPAN_HOURS))
     lunch_min = _lunch_minutes(day)
     if schedule == SCHEDULE_OFFICE:
         pad = OFFICE_PAD_MINUTES[(day.day.day + day.day.month * 3) % len(OFFICE_PAD_MINUTES)]
@@ -222,13 +351,19 @@ def _reshape_within_day_window(
         latest = datetime.combine(day.day, OFFICE_DAY_END)
     else:
         earliest = datetime.combine(day.day, ENTRY_EARLIEST)
-        latest = datetime.combine(day.day, DAY_WINDOW_END)
+        latest = datetime.combine(
+            day.day,
+            DAY_WINDOW_END_EXTENDED if allow_extend else DAY_WINDOW_END,
+        )
     if end > latest:
         overflow = end - latest
         start = max(earliest, start - overflow)
         end = start + timedelta(minutes=wall_minutes)
-        if end > latest:
+        if end > latest and not allow_extend:
             end = latest
+        elif end > latest and allow_extend:
+            # Mantener la duración pagada aunque pase el tope de ventana.
+            end = start + timedelta(minutes=wall_minutes)
     day.clock_in = start
     day.clock_out = end
     _ensure_span_covers_lunch(day, lunch_min if schedule != SCHEDULE_OFFICE else _lunch_minutes(day))

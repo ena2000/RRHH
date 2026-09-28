@@ -308,6 +308,59 @@ def test_extra_holiday_cleared_and_ot_on_other_days():
     assert days[0].extra_50 >= 3.9
 
 
+def test_attendance_always_matches_rol_hours_even_with_few_days():
+    """Regla para todos: HE asistencia = HE rol (ej. Pedro Cruz 29,33 h con solo 5 marcas)."""
+    from datetime import datetime, date
+    from rrhh.asistencia import AttendanceDay, AttendanceEmployee
+    from rrhh.asistencia_ajuste import apply_target_hours, MAX_EXTRA_PER_DAY
+
+    days = [
+        AttendanceDay(
+            day=date(2026, 5, 7),
+            weekday="Jueves",
+            clock_in=datetime(2026, 5, 7, 6, 0),
+            clock_out=datetime(2026, 5, 7, 17, 0),
+        ),
+        AttendanceDay(
+            day=date(2026, 5, 12),
+            weekday="Martes",
+            clock_in=datetime(2026, 5, 12, 6, 0),
+            clock_out=datetime(2026, 5, 12, 17, 0),
+        ),
+        AttendanceDay(
+            day=date(2026, 5, 13),
+            weekday="Miércoles",
+            clock_in=datetime(2026, 5, 13, 6, 0),
+            clock_out=datetime(2026, 5, 13, 17, 0),
+        ),
+        AttendanceDay(
+            day=date(2026, 5, 26),
+            weekday="Martes",
+            clock_in=datetime(2026, 5, 26, 6, 0),
+            clock_out=datetime(2026, 5, 26, 17, 0),
+        ),
+        AttendanceDay(
+            day=date(2026, 5, 27),
+            weekday="Miércoles",
+            clock_in=datetime(2026, 5, 27, 6, 0),
+            clock_out=datetime(2026, 5, 27, 17, 0),
+        ),
+    ]
+    employee = AttendanceEmployee(name="Pedro Cruz", days=days)
+    wanted = 29.33
+    apply_target_hours(employee, {50: wanted, 25: 0.0, 100: 0.0})
+
+    assert abs(employee.extra_50 - wanted) <= 0.02
+    assert employee.extra_25 == 0
+    assert employee.extra_100 == 0
+    # Debe haber agregado laborables (5×5=25 < 29,33) o subido el tope/día.
+    active = [day for day in employee.days if day.extra_50 > 0]
+    assert len(active) >= 6 or max(day.extra_50 for day in active) > MAX_EXTRA_PER_DAY
+    for day in active:
+        assert day.clock_in and day.clock_out
+        assert day.clock_in.date() == day.clock_out.date()
+
+
 def test_sample_report_hits_payroll_targets():
     report = build_sample_report()
     by_name = {emp.name: emp for emp in report.employees}
